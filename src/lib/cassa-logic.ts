@@ -445,6 +445,9 @@ export interface StipendiCassaRiga {
   dipendenti: number;
   /** Stima sugli ultimi netti disponibili (mese non ancora caricato). */
   stima?: boolean;
+  /** TFR da liquidare (colonna TFR di "Stipendi Dr"): riga a parte, in più
+   *  rispetto al saldo dello stipendio. */
+  tfr?: boolean;
 }
 
 /** Appalti chiusi (Simone 20/10/2026): ultimo mese di competenza con
@@ -494,10 +497,21 @@ export function stipendiDaPagare(
     if (mesePag < meseCorrente && flag.length === 0) continue;
     const pagati = new Set(flag);
     const perAppalto = new Map<string, { importo: number; dipendenti: number }>();
+    // TFR DA LIQUIDARE (1.127.0, Simone 30/11/2026): la colonna TFR del foglio
+    // è in più rispetto al saldo. Una riga a parte per appalto, con le stesse
+    // spunte Pagato degli stipendi. Caso vero: ottobre 2026, 5.167,33 per 18
+    // persone di Posta Doc che il portale non vedeva.
+    const tfrPerAppalto = new Map<string, { importo: number; dipendenti: number }>();
     for (const d of n.dipendenti) {
       if (pagati.has(chiaveNome(d.nome))) continue;
-      if (!(d.saldo > 0.005)) continue;
       const k = (d.appalto ?? "").trim() || "Altri";
+      if ((d.tfr ?? 0) > 0.005) {
+        const t = tfrPerAppalto.get(k) ?? { importo: 0, dipendenti: 0 };
+        t.importo = r2(t.importo + (d.tfr ?? 0));
+        t.dipendenti++;
+        tfrPerAppalto.set(k, t);
+      }
+      if (!(d.saldo > 0.005)) continue;
       const a = perAppalto.get(k) ?? { importo: 0, dipendenti: 0 };
       a.importo = r2(a.importo + d.saldo);
       a.dipendenti++;
@@ -510,6 +524,15 @@ export function stipendiDaPagare(
         mesePagamento: mesePag,
         importo: a.importo,
         dipendenti: a.dipendenti,
+      });
+    for (const [appalto, a] of tfrPerAppalto)
+      out.push({
+        appalto,
+        meseCompetenza: n.mese,
+        mesePagamento: mesePag,
+        importo: a.importo,
+        dipendenti: a.dipendenti,
+        tfr: true,
       });
   }
   // STIMA per i mesi di competenza dopo l'ultimo caricato (Simone 20/10:
@@ -1270,9 +1293,9 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
   // Stipendi: netti non pagati per appalto, il 10 del mese di pagamento.
   for (const s of input.stipendi) {
     grezze.push({
-      chiave: `stip|${s.meseCompetenza}|${s.appalto}`,
+      chiave: `${s.tfr ? "tfr" : "stip"}|${s.meseCompetenza}|${s.appalto}`,
       tipo: "stipendi",
-      controparte: `Stipendi ${s.appalto}`,
+      controparte: `${s.tfr ? "TFR" : "Stipendi"} ${s.appalto}`,
       descrizione: `${s.stima ? "stima · " : ""}${etichettaMeseCassa(s.meseCompetenza)} · ${s.dipendenti} dip.`,
       importo: s.importo,
       scadenza: `${s.mesePagamento}-10`,

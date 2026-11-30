@@ -373,11 +373,27 @@ export function StipendiTab() {
     const liberi = (nettoMese?.dipendenti ?? []).filter(
       (d) => !nettiAbbinati.usati.has(nameKey(d.nome)),
     );
+    // Chi ha SOLO il TFR (cessato, niente stipendio) non è un netto "da
+    // chiarire": sta nel riquadro del TFR.
+    const soloTfr = (d: (typeof liberi)[number]) =>
+      (d.tfr ?? 0) > 0.005 && Math.abs(d.stipendio) < 0.005 && Math.abs(d.saldo) < 0.005;
     return {
-      nettiSenzaCosto: liberi.filter((d) => !isFinanziaria(d.nome)),
+      nettiSenzaCosto: liberi.filter((d) => !isFinanziaria(d.nome) && !soloTfr(d)),
       nettiFinanziarie: liberi.filter((d) => isFinanziaria(d.nome)),
     };
   }, [nettoMese, nettiAbbinati]);
+  // TFR da liquidare del mese (colonna TFR di Stipendi Dr, 1.127.0).
+  const nettiTfr = useMemo(
+    () =>
+      (nettoMese?.dipendenti ?? [])
+        .filter((d) => (d.tfr ?? 0) > 0.005)
+        .sort(
+          (a, b) =>
+            (a.appalto ?? "").localeCompare(b.appalto ?? "", "it") ||
+            a.nome.localeCompare(b.nome, "it"),
+        ),
+    [nettoMese],
+  );
 
   // MOTIVO del netto assente / costo assente (risposte HR 21/09): vive a
   // parte e sopravvive ai re-import; la riga senza netto E senza motivo è
@@ -1325,6 +1341,11 @@ export function StipendiTab() {
                   ? `${t("stip.nettiStipendio")} ${eur(nettoMese.totaleStipendio)}${nettoMese.totaleAnticipi ? ` · ${t("stip.nettiAnticipi").toLowerCase()} ${eur(nettoMese.totaleAnticipi)}` : ""}`
                   : t("stip.nettiVuoto")}
               </p>
+              {(nettoMese?.totaleTfr ?? 0) > 0.005 && (
+                <p className="mt-0.5 text-xs font-medium text-foreground">
+                  + {t("stip.tfrTitolo")} {eur(nettoMese?.totaleTfr ?? 0)} €
+                </p>
+              )}
             </div>
           </div>
           <p className="text-[11px] text-muted-foreground">{t("stip.versatoNota")}</p>
@@ -1557,6 +1578,29 @@ export function StipendiTab() {
                       <td className="py-1 pr-4 text-xs text-muted-foreground">{d.appalto ?? ""}</td>
                       <td className="py-1 pr-4 text-right tabular-nums">{eur(d.saldo)}</td>
                       <td className="py-1">{selectMotivo(nameKey(d.nome), d.nome)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {nettiTfr.length > 0 && (
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+              <p className="text-sm font-semibold text-foreground">
+                {t("stip.tfrTitolo")} ({nettiTfr.length}) ·{" "}
+                <span className="tabular-nums">
+                  {eur(nettiTfr.reduce((a, d) => a + (d.tfr ?? 0), 0))}
+                </span>
+              </p>
+              <p className="mb-2 text-[11px] text-muted-foreground">{t("stip.tfrDesc")}</p>
+              <table className="text-sm">
+                <tbody>
+                  {nettiTfr.map((d, i) => (
+                    <tr key={`${d.nome}|${i}`} className="border-b border-border/60">
+                      <td className="py-1 pr-4 font-medium">{d.nome}</td>
+                      <td className="py-1 pr-4 text-xs text-muted-foreground">{d.appalto ?? ""}</td>
+                      <td className="py-1 text-right tabular-nums">{eur(d.tfr ?? 0)}</td>
                     </tr>
                   ))}
                 </tbody>

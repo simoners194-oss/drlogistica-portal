@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.127.0",
+    date: "2026-11-30",
+    entries: [
+      {
+        title: "Stipendi e Cassa proprietà: il TFR da liquidare",
+        description:
+          'Il portale ora legge la colonna TFR del file "Stipendi Dr" (c\'è dal foglio di ottobre 2026). Nella Cassa proprietà il TFR è una riga a parte per appalto, accanto agli stipendi; nella scheda Stipendi c\'è il riquadro "TFR da liquidare" con le persone e gli importi. Entra alla prossima lettura dei file, o col pulsante "Aggiorna dai file".',
+        tag: "feature",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.126.1",
     date: "2026-11-20",
     entries: [

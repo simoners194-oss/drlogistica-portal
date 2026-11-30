@@ -938,6 +938,9 @@ const en = {
   "stip.nettiSenzaCostoDesc":
     "Names in this month's net pay that match no row of the cost file: leavers with final settlement, cash regime. They count in the Cash flow total.",
   "stip.finanziarie": "Finance companies (salary assignments)",
+  "stip.tfrTitolo": "Severance pay (TFR) to settle",
+  "stip.tfrDesc":
+    "From the TFR column of Stipendi Dr: it comes on top of the salary balance. In Cassa propriet\u00e0 it is a separate row for each contract.",
   "stip.finanziarieDesc":
     "Rows of Stipendi Dr made out to a company (SpA, Srl, S.A.…): salary-assignment instalments paid with the payroll transfer. Recognised automatically, nothing to clarify; they count in the Cash flow total.",
   "stip.syncBtn": "Refresh from files",
@@ -3367,6 +3370,9 @@ const it: Record<DictKey, string> = {
   "stip.nettiSenzaCostoDesc":
     "Nomi presenti nei netti del mese che non corrispondono a nessuna riga del file costi: cessati con liquidazione, contanti. Contano nel totale dei Flussi.",
   "stip.finanziarie": "Finanziarie (cessioni del quinto)",
+  "stip.tfrTitolo": "TFR da liquidare",
+  "stip.tfrDesc":
+    "Dalla colonna TFR di Stipendi Dr: \u00e8 in pi\u00f9 rispetto al saldo dello stipendio. Nella Cassa propriet\u00e0 \u00e8 una riga a parte per ogni appalto.",
   "stip.finanziarieDesc":
     "Righe di Stipendi Dr intestate a una società (SpA, Srl, S.A.…): le rate delle cessioni del quinto pagate con la distinta. Riconosciute da sole, niente da chiarire; contano nel totale dei Flussi.",
   "stip.syncBtn": "Aggiorna dai file",

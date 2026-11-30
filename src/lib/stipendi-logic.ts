@@ -46,6 +46,9 @@ export interface NettoDipendente {
   anticipo: number;
   addebito: number;
   saldo: number;
+  /** TFR da liquidare (colonna TFR del foglio, c'è da ottobre 2026): è IN PIÙ
+   *  rispetto al saldo dello stipendio. Assente = nessun TFR. */
+  tfr?: number;
 }
 
 export interface NettiMese {
@@ -58,6 +61,8 @@ export interface NettiMese {
   totaleAnticipi: number;
   /** Somma dei saldi: quello che esce dal conto al pagamento (mese dopo). */
   totaleSaldo: number;
+  /** Somma dei TFR da liquidare del mese (assente se non ce ne sono). */
+  totaleTfr?: number;
 }
 
 /** Riga della "Mappatura Dipendenti" (Personale\DIPENDENTI): anagrafica
@@ -540,6 +545,9 @@ export function parseStipendiDr(
       anticipo: header.indexOf("anticipo"),
       addebito: header.indexOf("addebito"),
       saldo: header.indexOf("saldo"),
+      // Colonna TFR (da ottobre 2026, Simone 30/11/2026): prima non si leggeva
+      // e il TFR dei cessati non arrivava alla Cassa proprietà.
+      tfr: header.indexOf("tfr"),
     };
     if (C.nome < 0 || C.stipendio < 0) continue;
     const dipendenti: NettoDipendente[] = [];
@@ -554,7 +562,9 @@ export function parseStipendiDr(
         Math.abs(saldoFile) > 0.004
           ? saldoFile
           : Math.round((stipendio - anticipo - addebito) * 100) / 100;
-      if (Math.abs(stipendio) < 0.004 && Math.abs(saldo) < 0.004) continue;
+      const tfr = C.tfr >= 0 ? Math.round(numCell(r[C.tfr]) * 100) / 100 : 0;
+      // Chi ha solo il TFR (cessato, niente stipendio) resta nell'elenco.
+      if (Math.abs(stipendio) < 0.004 && Math.abs(saldo) < 0.004 && Math.abs(tfr) < 0.004) continue;
       dipendenti.push({
         nome,
         appalto: C.appalto >= 0 ? String(r[C.appalto] ?? "").trim() || undefined : undefined,
@@ -562,6 +572,7 @@ export function parseStipendiDr(
         anticipo: Math.round(anticipo * 100) / 100,
         addebito: Math.round(addebito * 100) / 100,
         saldo,
+        ...(Math.abs(tfr) > 0.004 ? { tfr } : {}),
       });
     }
     if (dipendenti.length === 0) continue;
@@ -573,6 +584,9 @@ export function parseStipendiDr(
       totaleStipendio: r2(dipendenti.reduce((a, d) => a + d.stipendio, 0)),
       totaleAnticipi: r2(dipendenti.reduce((a, d) => a + d.anticipo, 0)),
       totaleSaldo: r2(dipendenti.reduce((a, d) => a + d.saldo, 0)),
+      ...(dipendenti.some((d) => d.tfr)
+        ? { totaleTfr: r2(dipendenti.reduce((a, d) => a + (d.tfr ?? 0), 0)) }
+        : {}),
     });
   }
   if (out.length === 0) return null;
