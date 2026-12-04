@@ -83,6 +83,7 @@ import {
   etichettaProssimiBreve,
   gruppoDiCliente,
   limiteDefault,
+  riportaStatiCassa,
   sceltaFatturaDi,
   stipendiDaPagare,
   tokenGruppi,
@@ -630,11 +631,23 @@ export function CassaProprietaView({
   gruppi?: readonly { nome: string; membri: string }[];
 }) {
   const { t } = useLang();
-  const [db, setDb] = useState<CassaDb | null>(null);
+  // Il foglio com'è salvato. Quello che si usa (`db`, qui sotto) ha le
+  // decisioni riportate nel mese che si guarda.
+  const [dbSalvato, setDb] = useState<CassaDb | null>(null);
   const [stipendiDb, setStipendiDb] = useState<StipendiDb | null>(null);
   const [saldoBanca, setSaldoBanca] = useState<{ saldo: number; al?: string } | null>(saldoMemo);
   const [saldoErr, setSaldoErr] = useState(false);
   const [oggi, setOggi] = useState(oggiISO());
+  // LE DECISIONI SEGUONO LA RIGA QUANDO CAMBIA IL MESE (1.127.1, Simone
+  // 04/12/2026: "mi dà SG Logistics e Innovative in entranti ma non è vero").
+  // Gli standby, le note e le date scritte a novembre valgono anche a
+  // dicembre: si leggono e si salvano sempre sul mese della situazione, così
+  // tutto il resto del foglio lavora su una sola decisione per riga.
+  const db = useMemo(() => {
+    if (!dbSalvato) return null;
+    const stati = riportaStatiCassa(dbSalvato.stati, oggi.slice(0, 7), oggiISO().slice(0, 7));
+    return stati === dbSalvato.stati ? dbSalvato : { ...dbSalvato, stati };
+  }, [dbSalvato, oggi]);
   const [limite, setLimite] = useState("");
   const [saldoIn, setSaldoIn] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -833,13 +846,22 @@ export function CassaProprietaView({
   };
   const setStato = (chiave: string, patch: Partial<StatoRigaCassa>) => {
     if (!db) return;
-    const prev = db.stati[chiave] ?? {};
+    // Uscita con le decisioni riportate da un'altra colonna del fornitore
+    // (1.127.1): la modifica parte da quelle, la riga le fa sue e le chiavi
+    // vecchie si cancellano, altrimenti lo standby tolto tornerebbe da solo.
+    const riportata = db.stati[chiave]
+      ? undefined
+      : [...(esito?.righe ?? []), ...(esito?.oltre ?? [])].find(
+          (r) => r.chiave === chiave && r.statoDa?.length,
+        );
+    const prev = db.stati[chiave] ?? riportata?.statoRiportato ?? {};
     const next: StatoRigaCassa = { ...prev, ...patch };
     for (const k of Object.keys(next) as (keyof StatoRigaCassa)[])
       if (next[k] === undefined || next[k] === false || next[k] === "") delete next[k];
     const stati = { ...db.stati };
     if (Object.keys(next).length) stati[chiave] = next;
     else delete stati[chiave];
+    for (const k of riportata?.statoDa ?? []) delete stati[k];
     void salva({ ...db, stati });
   };
   const aggiungiManuale = (riga: Omit<RigaManualeCassa, "id">) => {

@@ -289,6 +289,57 @@ export function sceltaFatturaDi(
   return b === "standby" || b === "standby2" ? b : undefined;
 }
 
+/** LE DECISIONI SEGUONO LA RIGA QUANDO CAMBIA IL MESE (1.127.1, Simone
+ *  04/12/2026: "mi dà SG Logistics e Innovative in entranti ma non è vero,
+ *  c'è un miscuglio tra standby e standby 2"). La chiave delle entrate attese
+ *  porta il mese ("attc|2026-11|cliente|scadenza"): il 1° dicembre le
+ *  decisioni prese a novembre non si trovavano più. Caso vero: 14 clienti
+ *  messi nello Standby 2 tornati tra gli entranti (SG Logistics 500.283,45,
+ *  Innovative 55.340,85 …) e le date scritte a mano perse (Ceva 5/12).
+ *  Qui gli stati si leggono per il mese che si guarda: la riga senza una
+ *  decisione di quel mese prende quella del mese più vicino (l'ultimo
+ *  passato, altrimenti il primo futuro) e la chiave dell'altro mese NON resta
+ *  in giro: una sola decisione per riga, così togliere uno standby non lo fa
+ *  rinascere dal mese prima. Passando a un mese nuovo restano standby, nota,
+ *  data e priorità; NON l'importo corretto a mano (era quello annunciato per
+ *  quel mese) e NON il "nascondi". Se non c'è nulla da riportare torna lo
+ *  stesso oggetto. */
+export function riportaStatiCassa(
+  stati: Readonly<Record<string, StatoRigaCassa>>,
+  mese: string,
+  meseVero: string = mese,
+): Record<string, StatoRigaCassa> {
+  const perResto = new Map<string, { mese: string; k: string }[]>();
+  for (const k of Object.keys(stati)) {
+    if (!k.startsWith("attc|") || k.charAt(12) !== "|") continue;
+    const m = k.slice(5, 12);
+    if (!/^\d{4}-\d{2}$/.test(m)) continue;
+    const resto = k.slice(13);
+    const lista = perResto.get(resto) ?? [];
+    lista.push({ mese: m, k });
+    perResto.set(resto, lista);
+  }
+  let out: Record<string, StatoRigaCassa> | null = null;
+  for (const [resto, lista] of perResto) {
+    const giusta = `attc|${mese}|${resto}`;
+    if (lista.length === 1 && lista[0].k === giusta) continue;
+    out ??= { ...stati };
+    const fonte =
+      lista.find((x) => x.mese === mese) ??
+      lista.filter((x) => x.mese < mese).sort((a, b) => b.mese.localeCompare(a.mese))[0] ??
+      lista.filter((x) => x.mese > mese).sort((a, b) => a.mese.localeCompare(b.mese))[0];
+    for (const x of lista) delete out[x.k];
+    if (!fonte) continue;
+    const v: StatoRigaCassa = { ...stati[fonte.k] };
+    if (fonte.mese !== mese && fonte.mese < meseVero) {
+      delete v.i;
+      delete v.x;
+    }
+    if (Object.keys(v).length) out[giusta] = v;
+  }
+  return out ?? (stati as Record<string, StatoRigaCassa>);
+}
+
 export function emptyCassaDb(): CassaDb {
   return { versione: 0, giornoLimite: 5, stati: {}, manuali: [], fotografie: [] };
 }
@@ -376,6 +427,12 @@ export interface RigaCassa {
   /** Fattura attesa con la data DOPO il periodo di riferimento (oltre il
    *  limite): sta nel blocco "Fatture future", fuori dal conto. */
   oltrePeriodo?: boolean;
+  /** Uscita senza decisioni proprie che le ha RIPORTATE da un'altra colonna
+   *  dello stesso fornitore (1.127.1): lo stato che ne risulta e le chiavi da
+   *  cui viene. Alla prima modifica la riga lo fa suo e quelle chiavi si
+   *  cancellano, altrimenti la decisione tolta tornerebbe da sola. */
+  statoRiportato?: StatoRigaCassa;
+  statoDa?: string[];
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -1007,9 +1064,13 @@ export function stimeFattureRicorrenti(
 }
 
 export function costruisciCassa(input: InputCassa): EsitoCassa {
-  const { oggi, limite, db } = input;
+  const { oggi, limite } = input;
   const fm = fineMese(oggi);
   const meseCorr = oggi.slice(0, 7);
+  // Le decisioni salvate in un altro mese valgono anche in questo (1.127.1):
+  // vedi `riportaStatiCassa`. Se il foglio le ha già riportate non cambia nulla.
+  const statiMese = riportaStatiCassa(input.db.stati, meseCorr);
+  const db: CassaDb = statiMese === input.db.stati ? input.db : { ...input.db, stati: statiMese };
   const inizioMese = `${meseCorr}-01`;
   const stato = (k: string): StatoRigaCassa => db.stati[k] ?? {};
   const secchioAuto = (scadenza: string): SecchioCassa | "oltre" =>
@@ -1515,6 +1576,43 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
   // Le compensazioni NON sono più righe del foglio (dalla 1.116.0): si
   // scalano dalle fatture attese del cliente, più sotto.
 
+  // LE DECISIONI SEGUONO IL FORNITORE DA UNA COLONNA ALL'ALTRA (1.127.1,
+  // Simone 04/12/2026). La chiave di un'uscita porta la colonna automatica
+  // ("pasg|fornitore|oltre"): col passare dei giorni la fattura scivola da
+  // "oltre" a "1-N" a "Uscite", la chiave cambia e standby e nota restavano
+  // sulla chiave vecchia. Caso vero al 04/12/2026: F.lli Chadid 28.029,26,
+  // Jungheinrich 2.976,80 e Modyf 1.844,88 tornati tra le uscite senza la
+  // loro nota. Una riga senza decisioni proprie prende quelle rimaste sulle
+  // colonne più lontane dello stesso fornitore, se lì non c'è più nessuna
+  // riga. La colonna la decide la più vicina che ne ha scelta una: si riporta
+  // solo se è Standby o Standby 2 ("Uscite" e "1-N" dipendono dal calendario,
+  // e chi l'aveva rimessa tra le uscite la ritrova tra le uscite).
+  const chiaviVive = new Set(grezze.map((g) => g.chiave));
+  const COLONNE_AUTO = ["ora", "prossimi", "oltre"];
+  const riportoPassiva = (chiave: string): { st: StatoRigaCassa; da: string[] } | undefined => {
+    const taglio = chiave.lastIndexOf("|");
+    const pos = COLONNE_AUTO.indexOf(chiave.slice(taglio + 1));
+    if (!chiave.startsWith("pasg|") || pos < 0) return undefined;
+    const base = chiave.slice(0, taglio);
+    const st: StatoRigaCassa = {};
+    const da: string[] = [];
+    let colonnaDecisa = false;
+    for (const col of COLONNE_AUTO.slice(pos + 1)) {
+      const k = `${base}|${col}`;
+      const v = db.stati[k];
+      if (!v || chiaviVive.has(k)) continue;
+      da.push(k);
+      if (v.b && !colonnaDecisa) {
+        colonnaDecisa = true;
+        if (v.b === "standby" || v.b === "standby2") st.b = v.b;
+      }
+      if (v.n && !st.n) st.n = v.n;
+      if (v.p && !st.p) st.p = v.p;
+      if (v.c) st.c = true;
+    }
+    return Object.keys(st).length ? { st, da } : undefined;
+  };
+
   const righe: RigaCassa[] = [];
   const oltre: RigaCassa[] = [];
   const future: RigaCassa[] = [];
@@ -1525,6 +1623,8 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       !db.stati[g.chiave] && g.chiaveVecchia && db.stati[g.chiaveVecchia]
         ? stato(g.chiaveVecchia)
         : undefined;
+    const riportata =
+      g.tipo === "passiva" && !db.stati[g.chiave] ? riportoPassiva(g.chiave) : undefined;
     const st: StatoRigaCassa = db.stati[g.chiave]
       ? stato(g.chiave)
       : delCliente
@@ -1547,7 +1647,7 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
             x: undefined,
             d: delCliente.d && g.scadenza <= delCliente.d ? delCliente.d : undefined,
           }
-        : {};
+        : (riportata?.st ?? {});
     if (st.x) continue;
     const manuale = db.manuali.find((m) => `man|${m.id}` === g.chiave);
     const auto: SecchioCassa | "oltre" =
@@ -1579,6 +1679,7 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       contestata: Boolean(st.c),
       priorita: st.p ?? manuale?.p,
       dataScelta,
+      ...(riportata ? { statoRiportato: riportata.st, statoDa: riportata.da } : {}),
     };
     // Scelta "standby" = blocco Standby (da incassare più avanti), lo stesso
     // del resto degli accordi; "standby2", o lo standby a mano della riga,

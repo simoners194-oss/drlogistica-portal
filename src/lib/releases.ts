@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.127.1",
+    date: "2026-12-04",
+    entries: [
+      {
+        title: "Cassa proprietà: Standby e Standby 2 restano al cambio del mese",
+        description:
+          'Dal 1° dicembre i clienti messi nello Standby 2 a novembre erano tornati tra gli entranti (15 clienti, 1.022.130,95: SG Logistics, Innovative, Vally, SAI, VID e altri) e la data 5/12 scritta su Ceva era sparita. Le decisioni erano salvate insieme al mese. Ora standby, note e date scritte a mano seguono la riga da un mese all\'altro, senza rifarle. Vale anche per le uscite: standby e nota seguono il fornitore quando la fattura passa da "oltre" a "1-N" a "Uscite" (erano tornati tra le uscite F.lli Chadid, Jungheinrich e Modyf).',
+        tag: "fix",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.127.0",
     date: "2026-11-30",
     entries: [
