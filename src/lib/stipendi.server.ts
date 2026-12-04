@@ -23,6 +23,7 @@ import {
   chiaveNome,
   emptyStipendiDb,
   meseSuccessivo,
+  pagatiDelMese,
   parseCostiFile,
   parseStipendiDr,
   valoreDaFile,
@@ -186,7 +187,7 @@ export async function flussiStipendi(): Promise<{
   const db = applicaModifiche(await loadStipendiDb());
   const perMese: Record<string, { totale: number; pagati: number; flaggati: number }> = {};
   for (const n of db.netti ?? []) {
-    const chiaviPagati = new Set(db.pagatiPerMese?.[n.mese] ?? []);
+    const chiaviPagati = pagatiDelMese(db, n.mese);
     let pagati = 0;
     // flaggati = SOLO le spunte che matchano una riga dei netti: una spunta
     // su un nome senza saldo (riga COSTI fuori da "Stipendi Dr") non deve

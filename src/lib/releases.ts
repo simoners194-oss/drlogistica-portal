@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.127.2",
+    date: "2026-12-04",
+    entries: [
+      {
+        title: "Stipendi: la spunta Pagato sul TFR",
+        description:
+          "Nel riquadro \"TFR da liquidare\" della scheda Stipendi c'è la colonna Pagato, una spunta per persona: chi è spuntato non esce più nella Cassa proprietà. Si può spuntare anche chi non ha una riga nella tabella, per esempio un cessato che non è più nel file dei costi. La spunta ora vale anche quando lo stesso nome è scritto in due modi nei due file (per esempio Anna Maria in un file e Annamaria nell'altro: la riga era spuntata e il TFR restava tra le uscite).",
+        tag: "fix",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.127.1",
     date: "2026-12-04",
     entries: [

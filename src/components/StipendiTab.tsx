@@ -19,6 +19,7 @@ import {
   MOTIVI_NETTO,
   mensilitaStimate,
   meseSuccessivo,
+  pagatiDelMese,
   parseCostiFile,
   parseMappatura,
   parseStipendiDr,
@@ -351,6 +352,9 @@ export function StipendiTab() {
     // Chiavi dei netti "consumati" da una riga costi: il resto sono i netti
     // senza costo (cessati con liquidazione, contanti…) da mostrare a parte.
     const usati = new Set<string>();
+    // Dal netto alla riga costi che lo mostra: serve alla spunta Pagato del
+    // riquadro TFR, che deve accendere la stessa riga della tabella (1.127.2).
+    const daNetto = new Map<string, string>();
     for (const d of mese?.dipendenti ?? []) {
       const nome = `${d.cognome} ${d.nome}`;
       const k = nameKey(nome);
@@ -359,10 +363,13 @@ export function StipendiTab() {
         const match = matchDipendenteNome(nome, nomiNetti);
         if (match) hitKey = nameKey(match);
       }
-      if (hitKey) usati.add(hitKey);
+      if (hitKey) {
+        usati.add(hitKey);
+        if (!daNetto.has(hitKey)) daNetto.set(hitKey, k);
+      }
       m.set(k, hitKey ? (nettiPerNome.get(hitKey) ?? null) : null);
     }
-    return { m, usati };
+    return { m, usati, daNetto };
   }, [mese, nettoMese, nettiPerNome]);
   const nettoDi = (d: StipendioDipendente) =>
     nettiAbbinati.m.get(nameKey(`${d.cognome} ${d.nome}`)) ?? null;
@@ -510,6 +517,24 @@ export function StipendiTab() {
   const togglePagato = (d: StipendioDipendente) => {
     const k = nameKey(`${d.cognome} ${d.nome}`);
     void cambiaPagati(pagatoDi(d) ? [] : [k], pagatoDi(d) ? [k] : []);
+  };
+  // PAGATO SUL TFR (1.127.2, Simone 04/12/2026: "spunta pagato sui tfr di
+  // ottobre"). Il riquadro del TFR elenca i nomi di "Stipendi Dr": la spunta
+  // lì è la stessa della tabella, letta dal lato dei netti (pagatiDelMese),
+  // così vale anche quando il nome è scritto diverso nei due file. Chi ha
+  // una riga nella tabella si spunta su quella riga; chi non ce l'ha (cessato
+  // che non è più nel file costi) si spunta col nome dei netti, e prima non
+  // si poteva spuntare da nessuna parte.
+  const pagatiNetti = useMemo(
+    () => (db ? pagatiDelMese(db, meseSel) : new Set<string>()),
+    [db, meseSel],
+  );
+  const tfrPagato = (nome: string) => pagatiNetti.has(nameKey(nome));
+  const toggleTfrPagato = (nome: string) => {
+    const kn = nameKey(nome);
+    const kc = nettiAbbinati.daNetto.get(kn);
+    if (tfrPagato(nome)) void cambiaPagati([], kc && kc !== kn ? [kn, kc] : [kn]);
+    else void cambiaPagati([kc ?? kn], []);
   };
   const tuttiPagati = righe.length > 0 && righe.every(pagatoDi);
   const toggleTuttiPagati = () => {
@@ -1592,15 +1617,40 @@ export function StipendiTab() {
                 <span className="tabular-nums">
                   {eur(nettiTfr.reduce((a, d) => a + (d.tfr ?? 0), 0))}
                 </span>
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  {t("stip.tfrPagati")} {nettiTfr.filter((d) => tfrPagato(d.nome)).length}/
+                  {nettiTfr.length} · {t("stip.tfrResta")}{" "}
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {eur(nettiTfr.reduce((a, d) => a + (tfrPagato(d.nome) ? 0 : (d.tfr ?? 0)), 0))}
+                  </span>
+                </span>
               </p>
               <p className="mb-2 text-[11px] text-muted-foreground">{t("stip.tfrDesc")}</p>
               <table className="text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                    <th className="py-1 pr-4 font-medium">{t("common.employee")}</th>
+                    <th className="py-1 pr-4 font-medium">{t("stip.etichetta")}</th>
+                    <th className="py-1 pr-4 text-right font-medium">TFR</th>
+                    <th className="py-1 text-center font-medium">{t("stip.colPagato")}</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {nettiTfr.map((d, i) => (
                     <tr key={`${d.nome}|${i}`} className="border-b border-border/60">
                       <td className="py-1 pr-4 font-medium">{d.nome}</td>
                       <td className="py-1 pr-4 text-xs text-muted-foreground">{d.appalto ?? ""}</td>
-                      <td className="py-1 text-right tabular-nums">{eur(d.tfr ?? 0)}</td>
+                      <td className="py-1 pr-4 text-right tabular-nums">{eur(d.tfr ?? 0)}</td>
+                      <td className="py-1 text-center">
+                        <input
+                          type="checkbox"
+                          className="accent-primary"
+                          checked={tfrPagato(d.nome)}
+                          disabled={pagBusy}
+                          onChange={() => toggleTfrPagato(d.nome)}
+                          title={t("stip.tfrPagatoTip")}
+                        />
+                      </td>
                     </tr>
                   ))}
                 </tbody>

@@ -47,7 +47,7 @@ import {
 } from "./flussi-logic";
 import type { ScadenzaFiscale } from "./fiscale-logic";
 import { agganciaPagamenti, incassiInBanca, type IncassoInBanca } from "./pagamenti-banca";
-import { chiaveNome, type StipendiDb } from "./stipendi-logic";
+import { chiaveNome, pagatiDelMese, type StipendiDb } from "./stipendi-logic";
 
 /** Colonne delle uscite: da pagare ora, primi giorni del mese dopo, standby,
  *  standby prolungato ("Standby 2", Simone 02/11/2026: parcheggiate a lungo,
@@ -552,7 +552,8 @@ export function stipendiDaPagare(
     const flag = db.pagatiPerMese?.[n.mese] ?? [];
     if (mesePag < mesePrima(meseCorrente)) continue;
     if (mesePag < meseCorrente && flag.length === 0) continue;
-    const pagati = new Set(flag);
+    // Le spunte seguono l'abbinamento dei nomi della scheda Stipendi (1.127.2).
+    const pagati = pagatiDelMese(db, n.mese);
     const perAppalto = new Map<string, { importo: number; dipendenti: number }>();
     // TFR DA LIQUIDARE (1.127.0, Simone 30/11/2026): la colonna TFR del foglio
     // è in più rispetto al saldo. Una riga a parte per appalto, con le stesse

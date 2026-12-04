@@ -8,6 +8,8 @@
 // da un mese all'altro (APPALTO, Nome Cognome…), quindi le colonne si
 // riconoscono per INTESTAZIONE, mai per posizione.
 
+import { matchDipendenteNome } from "./finanza-logic";
+
 export interface StipendioDipendente {
   codice: string;
   cognome: string;
@@ -129,6 +131,36 @@ export interface StipendiDb {
 
 export function emptyStipendiDb(): StipendiDb {
   return { versione: 0, mesi: [] };
+}
+
+/** Le spunte Pagato del mese viste DAL LATO DEI NETTI (1.127.2, caso vero del
+ *  04/12/2026). La spunta si mette sulla riga del file COSTI e si salva col
+ *  nome scritto lì; "Stipendi Dr" può scrivere la stessa persona in un altro
+ *  modo ("ANNA MARIA" nei costi, "ANNAMARIA" nei netti). La scheda Stipendi
+ *  abbina già le due righe con matchDipendenteNome e sulla riga mostra quel
+ *  netto: qui si fa lo stesso abbinamento, così chi è spuntato risulta
+ *  pagato anche per la Cassa proprietà e per i Flussi. Prima la spunta non
+ *  arrivava: il TFR di ottobre di una persona restava tra le uscite con la
+ *  riga spuntata. Stessa regola della scheda: prima la chiave esatta,
+ *  l'abbinamento tollerante solo se quella manca. */
+export function pagatiDelMese(db: StipendiDb, mese: string): Set<string> {
+  const flag = db.pagatiPerMese?.[mese] ?? [];
+  const out = new Set(flag);
+  if (!flag.length) return out;
+  const netti = db.netti?.find((n) => n.mese === mese);
+  const costi = db.mesi.find((m) => m.mese === mese);
+  if (!netti || !costi) return out;
+  const spuntati = new Set(flag);
+  const nomiNetti = netti.dipendenti.map((d) => d.nome);
+  const chiaviNetti = new Set(nomiNetti.map(chiaveNome));
+  for (const d of costi.dipendenti) {
+    const nome = `${d.cognome} ${d.nome}`;
+    const k = chiaveNome(nome);
+    if (!spuntati.has(k) || chiaviNetti.has(k)) continue;
+    const abbinato = matchDipendenteNome(nome, nomiNetti);
+    if (abbinato) out.add(chiaveNome(abbinato));
+  }
+  return out;
 }
 
 // --- Modifiche manuali ---------------------------------------------------------

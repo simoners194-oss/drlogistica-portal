@@ -940,7 +940,11 @@ const en = {
   "stip.finanziarie": "Finance companies (salary assignments)",
   "stip.tfrTitolo": "Severance pay (TFR) to settle",
   "stip.tfrDesc":
-    "From the TFR column of Stipendi Dr: it comes on top of the salary balance. In Cassa propriet\u00e0 it is a separate row for each contract.",
+    "From the TFR column of Stipendi Dr: it comes on top of the salary balance. In Cassa propriet\u00e0 it is a separate row for each contract. People ticked as Paid no longer show in the Cassa.",
+  "stip.tfrPagati": "paid",
+  "stip.tfrResta": "still to pay",
+  "stip.tfrPagatoTip":
+    "Mark this person's TFR as paid: it leaves Cassa propriet\u00e0. It is the same Paid tick as in the table and covers the person's whole month (salary and TFR).",
   "stip.finanziarieDesc":
     "Rows of Stipendi Dr made out to a company (SpA, Srl, S.A.…): salary-assignment instalments paid with the payroll transfer. Recognised automatically, nothing to clarify; they count in the Cash flow total.",
   "stip.syncBtn": "Refresh from files",
@@ -3372,7 +3376,11 @@ const it: Record<DictKey, string> = {
   "stip.finanziarie": "Finanziarie (cessioni del quinto)",
   "stip.tfrTitolo": "TFR da liquidare",
   "stip.tfrDesc":
-    "Dalla colonna TFR di Stipendi Dr: \u00e8 in pi\u00f9 rispetto al saldo dello stipendio. Nella Cassa propriet\u00e0 \u00e8 una riga a parte per ogni appalto.",
+    "Dalla colonna TFR di Stipendi Dr: \u00e8 in pi\u00f9 rispetto al saldo dello stipendio. Nella Cassa propriet\u00e0 \u00e8 una riga a parte per ogni appalto. Chi ha la spunta Pagato non esce pi\u00f9 nella Cassa.",
+  "stip.tfrPagati": "pagati",
+  "stip.tfrResta": "restano da pagare",
+  "stip.tfrPagatoTip":
+    "Segna pagato il TFR di questa persona: esce dalla Cassa propriet\u00e0. \u00c8 la stessa spunta Pagato della tabella, vale per tutto il mese della persona (stipendio e TFR).",
   "stip.finanziarieDesc":
     "Righe di Stipendi Dr intestate a una società (SpA, Srl, S.A.…): le rate delle cessioni del quinto pagate con la distinta. Riconosciute da sole, niente da chiarire; contano nel totale dei Flussi.",
   "stip.syncBtn": "Aggiorna dai file",

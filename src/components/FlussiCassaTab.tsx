@@ -64,7 +64,7 @@ import {
 import { spStipendiFlussi, spStipendiGet } from "@/lib/stipendi.functions";
 import { spMezziGetDb } from "@/lib/mezzi.functions";
 import type { MezziDb } from "@/lib/mezzi-types";
-import { chiaveNome, type StipendiDb } from "@/lib/stipendi-logic";
+import { chiaveNome, pagatiDelMese, type StipendiDb } from "@/lib/stipendi-logic";
 import {
   chiaveScadenzaFile,
   parseScadenzario,
@@ -3493,7 +3493,7 @@ export function FlussiCassaTab() {
               const comp =
                 mm === 1 ? `${anno - 1}-12` : `${anno}-${String(mm - 1).padStart(2, "0")}`;
               const netti = drillStip?.netti?.find((x) => x.mese === comp);
-              const pagatiSet = new Set(drillStip?.pagatiPerMese?.[comp] ?? []);
+              const pagatiSet = drillStip ? pagatiDelMese(drillStip, comp) : new Set<string>();
               corpo = !drillStip ? (
                 <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
               ) : !netti ? (
