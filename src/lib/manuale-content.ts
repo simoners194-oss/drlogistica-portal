@@ -475,6 +475,28 @@ PAGATA CON CARTA. I pagamenti con la carta di credito non passano dal conto fatt
     testo: `Le tabelle attive e passive hanno le stesse colonne del CSV (regola della casa: ogni colonna nuova va in entrambi), con gli imbuti sulle intestazioni. La classificazione gestionale (tipologia, sottocategoria, allocazioni) si corregge con la matita fattura per fattura, e come sui movimenti il manuale vince campo per campo.`,
     chiavi: "colonne csv export imbuti matita fattura classificazione",
   },
+  {
+    id: "fat-attivita-in-fatturazione",
+    sezione: "Fatture",
+    titolo: "Attività in fatturazione: cosa manca da fatturare, per capo progetto",
+    testo: `Dalla 1.128.0 (Simone 09/12/2026: "serve una scheda attività in fatturazione per verificare quali sono le attività da fatturare manualmente divise per capo progetto") in Finanze, accanto a Fatture attive, c'è la scheda "Attività in fatturazione". Serve a non dimenticare una fattura: per ogni mese elenca le attività che di solito fatturiamo e dice quali sono state fatturate e quali no. Riguarda solo le fatture attive. La vedono l'amministratore e la direzione.
+
+DA DOVE ARRIVA L'ELENCO. Non si scrive niente a mano: il portale lo ricostruisce dalle fatture attive in archivio. Un'attività è una riga di fattura che si ripete per lo stesso cliente, tolti il mese, l'anno e le frasi di rito ("svolti per vostro ordine e conto", "nel mese di"): "Servizi di trasporto Savona" di Univex Freight è un'attività, "Adeguamento fuel" un'altra. Il MESE è quello scritto in fattura, non la data della fattura: la fattura del 2 novembre che dice "nel mese di ottobre 2026" vale per ottobre. Se la riga non scrive un mese vale il periodo scritto con due date ("01.10.2026 - 31.10.2026"); se non c'è nemmeno quello, la fattura dei primi 15 giorni vale per il mese prima e quella dopo il 15 per il mese stesso. Una fattura con più righe che nominano un mese conta per più attività (accanto all'importo c'è un asterisco: l'importo è di tutta la fattura).
+
+QUANDO UN'ATTIVITÀ È ATTESA. Un'attività esce nell'elenco di un mese quando, all'ultima fatturazione, si ripeteva (due mesi negli ultimi tre, oppure tre negli ultimi sei) e da allora non sono passati più di sei mesi. Le fatture di una volta sola (la vendita di un mezzo, un riaddebito isolato) non sono attese: stanno fuori dal conto e si vedono con "anche le fatture occasionali".
+
+LA SPUNTA. La colonna Fatturata si spunta DA SOLA, in verde, quando in archivio c'è la fattura di quell'attività per quel mese: accanto ci sono numero, data e imponibile. Una fattura stornata per intero da una nota di credito non conta (resta scritta, barrata). Dove la spunta non c'è, la riga è rossa e dice "manca": la deve spuntare il capo progetto, e il portale non salva la spunta senza una NOTA di almeno 10 caratteri che dica perché la fattura non c'è ("attività da non fatturare questo mese perché…", "si fattura insieme a novembre", "in attesa del benestare del cliente"). La riga diventa gialla, "a mano", con la nota, chi l'ha scritta e quando. Un clic sulla spunta gialla riapre la nota: si corregge o si toglie. Quando poi la fattura arriva in archivio la riga diventa verde da sola e la nota resta scritta.
+
+ATTIVITÀ CONCLUSA. Se un lavoro è finito, nella nota c'è la spunta "Attività conclusa: non riproporla dai mesi dopo". Senza, il portale continuerebbe a chiederla per sei mesi. Se dopo viene fatturata di nuovo, torna in elenco da sola per quel mese.
+
+IL CAPO PROGETTO. Le attività sono divise in un blocco per capo progetto, con il conto di attese, fatturate, con nota e da verificare. Il nome parte dalla scheda Fornitori: il portale guarda "Chi se ne occupa" dei fornitori con lo stesso appalto del cliente (appalto "Univex Savona" per i clienti Univex, "iMile" per iMile, e così via) e prende il nome più frequente. I clienti senza un appalto con quel nome finiscono nel blocco arancione "Da assegnare". Il capo progetto si cambia dalla tendina sulla riga: vale per quell'attività. Sotto la tendina compare "applica a tutto" seguito dal nome del cliente: un clic e vale per tutte le attività di quel cliente. La scelta vuota torna al nome proposto dalla scheda Fornitori. Le scelte fatte qui non cambiano la scheda Fornitori.
+
+LEGGERE LA PAGINA. In alto il mese, con le frecce (si apre sul mese appena chiuso), e quattro numeri: attese, fatturate, con nota, da verificare. La barra dice quanta parte è a posto. La riga "Fatture attive in archivio fino al" ricorda l'ultima fattura letta: nei primi giorni del mese quasi tutto risulta da verificare solo perché le fatture non sono ancora state emesse. La colonna "Ultimi 6 mesi" ha un quadratino per mese: verde fatturata, giallo con nota, rosso mancante, vuoto non attesa. Dove la fattura manca, al suo posto c'è l'ultima fatturata, con mese, numero e importo. Filtri: ricerca, capo progetto, "solo da verificare". Esporta CSV e Stampa portano fuori quello che si vede.
+
+COSA NON FA. Non controlla gli importi: dice se la fattura c'è, non se è giusta. Un'attività nuova, mai fatturata, non può saperla: compare dal secondo mese in cui viene fatturata. Se in fattura la descrizione cambia molto da un mese all'altro il portale la prende per un'attività diversa, e la vecchia risulta mancante: in quel caso basta la nota, oppure "attività conclusa" sulla vecchia. Un refuso di una lettera viene riconosciuto.`,
+    chiavi:
+      "attività in fatturazione da fatturare capo progetto spunta automatica flag nota obbligatoria manca fattura non fatturata mese competenza conclusa da assegnare referente chi se ne occupa occasionale ultimi sei mesi dimenticata",
+  },
 
   // --- Pivot ----------------------------------------------------------------------
   {

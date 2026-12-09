@@ -26,6 +26,7 @@ import {
   ArrowUp,
   GraduationCap,
   Wand2,
+  ClipboardCheck,
   Receipt,
   ReceiptText,
   ChevronLeft,
@@ -38,6 +39,7 @@ import {
 } from "lucide-react";
 import { FattureTab } from "@/components/FattureTab";
 import { FornitoriFlussoTab } from "@/components/FornitoriFlussoTab";
+import { FatturazioneTab } from "@/components/FatturazioneTab";
 import { csvData, csvPeriodo, esportaCsvFile } from "@/lib/csv";
 import { MultiSelect } from "@/components/MultiSelect";
 import { CampoVocabolario } from "@/components/CampoVocabolario";
@@ -274,6 +276,7 @@ type Tab =
   | "fiscale"
   | "pivot"
   | "attive"
+  | "fatturazione"
   | "passive"
   | "anomalie"
   | "aruba"
@@ -3061,6 +3064,7 @@ function FinanzaPage() {
           {tabBtn("fiscale", <Landmark className="h-4 w-4" />, t("fin.tabFiscale"))}
           {tabBtn("pivot", <TrendingUp className="h-4 w-4" />, t("fin.tabPivot"))}
           {tabBtn("attive", <Receipt className="h-4 w-4" />, t("fin.tabAttive"))}
+          {tabBtn("fatturazione", <ClipboardCheck className="h-4 w-4" />, t("fin.tabFatturazione"))}
           {tabBtn("passive", <ReceiptText className="h-4 w-4" />, t("fin.tabPassive"))}
           {tabBtn(
             "anomalie",
@@ -4309,6 +4313,8 @@ ${fmtData(m2.dataContabile)} · ${fmtImporto(m2.importo)} € · ${m2.descrizion
 
       {/* ------------------------------- Fatture --------------------------- */}
       {tab === "attive" && <FattureTab direzione="Emessa" />}
+      {/* --- Attivita in fatturazione, per capo progetto (Simone 09/12/2026) --- */}
+      {tab === "fatturazione" && <FatturazioneTab />}
       {tab === "passive" && <FattureTab direzione="Ricevuta" />}
 
       {/* ------------------------------- Anomalie -------------------------- */}
