@@ -511,14 +511,14 @@ export function FatturazioneTab() {
                 </div>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1180px] table-fixed text-[13px]">
+                <table className="w-full min-w-[1200px] table-fixed text-[13px]">
                   <colgroup>
-                    <col className="w-28" />
-                    <col className="w-[17%]" />
-                    <col className="w-[23%]" />
-                    <col className="w-52" />
-                    <col className="w-36" />
-                    <col className="no-print w-40" />
+                    <col className="w-[8%]" />
+                    <col className="w-[15%]" />
+                    <col className="w-[20%]" />
+                    <col className="w-[18%]" />
+                    <col className="w-[12%]" />
+                    <col className="no-print w-[12%]" />
                     <col />
                   </colgroup>
                   <thead>
@@ -652,7 +652,7 @@ export function FatturazioneTab() {
                                 onSelect={(v) => void salvaCapo(r, v)}
                                 onTesto={(v) => setCapoBozze((d) => ({ ...d, [r.chiave]: v }))}
                                 onBlur={() => capoAlBlur(r)}
-                                className={`w-36 rounded border bg-background px-1.5 py-0.5 text-[12px] text-foreground ${r.capoAMano ? "border-primary" : "border-border"}`}
+                                className={`w-full rounded border bg-background px-1.5 py-0.5 text-[12px] text-foreground ${r.capoAMano ? "border-primary" : "border-border"}`}
                               />
                               {r.capoSuo && altreDelCliente && (
                                 <button
@@ -665,7 +665,7 @@ export function FatturazioneTab() {
                                       capo: r.capo,
                                     })
                                   }
-                                  className="mt-1 block max-w-36 truncate text-left text-[10px] text-primary underline-offset-2 hover:underline"
+                                  className="mt-1 block max-w-full truncate text-left text-[10px] text-primary underline-offset-2 hover:underline"
                                   title={`${t("af.tuttoCliente")} ${r.cliente}`}
                                 >
                                   {t("af.tuttoCliente")} {r.cliente}
@@ -684,7 +684,7 @@ export function FatturazioneTab() {
                                 <button
                                   type="button"
                                   onClick={() => apriNota(r)}
-                                  className="no-print inline-flex items-center gap-1 rounded border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+                                  className="no-print inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
                                 >
                                   <TriangleAlert className="h-3 w-3" /> {t("af.scriviPerche")}
                                 </button>
