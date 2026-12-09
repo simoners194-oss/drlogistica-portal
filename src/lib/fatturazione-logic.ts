@@ -689,3 +689,69 @@ export function gruppiPerCapo(righe: readonly RigaFatturazione[]): GruppoCapo[] 
     !a.capo ? 1 : !b.capo ? -1 : a.capo.localeCompare(b.capo, "it"),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Le ultime fatture di un cliente, come stanno in archivio (cioè su Aruba)
+// ---------------------------------------------------------------------------
+
+/** Un'attività trovata dentro una fattura, col mese a cui si riferisce. */
+export interface VoceDiCliente {
+  chiave: string;
+  etichetta: string;
+  mese: string;
+}
+
+export interface FatturaDiCliente<T extends FatturaRaw = FatturaRaw> {
+  f: T;
+  nc: boolean;
+  /** Stornata per intero da una nota di credito (o la nota che la storna). */
+  annullata: boolean;
+  /** Fuori dal conto delle attività: scartata, doppione, senza data. */
+  esclusa: boolean;
+  voci: VoceDiCliente[];
+}
+
+/** Tutte le fatture attive di un cliente presenti in archivio, dalla più
+ *  recente (Simone 09/12/2026: "quando clicco sul nome compaiono le ultime
+ *  fatture presenti su Aruba"). Ogni fattura porta le attività e i mesi che
+ *  il portale ci ha letto dentro. */
+export function fattureDelCliente<T extends FatturaRaw>(
+  fatture: readonly T[],
+  attivita: readonly Attivita[],
+  clienteKey: string,
+): FatturaDiCliente<T>[] {
+  const info = new Map<string, { buone: number; voci: VoceDiCliente[] }>();
+  for (const a of attivita) {
+    if (a.clienteKey !== clienteKey) continue;
+    for (const [mese, docs] of Object.entries(a.mesi))
+      for (const d of docs) {
+        let i = info.get(d.nomeFile);
+        if (!i) {
+          i = { buone: 0, voci: [] };
+          info.set(d.nomeFile, i);
+        }
+        if (!d.annullata) i.buone++;
+        i.voci.push({ chiave: a.chiave, etichetta: a.etichetta, mese });
+      }
+  }
+  return fatture
+    .filter((f) => f.direzione === "Emessa" && chiaveCliente(f.cliente) === clienteKey)
+    .map((f) => {
+      const i = info.get(f.nomeFile);
+      return {
+        f,
+        nc: isNotaCredito(f.tipoDocumento) || f.imponibile < 0,
+        annullata: i ? i.buone === 0 : false,
+        esclusa: !i,
+        voci: [...(i?.voci ?? [])].sort(
+          (x, y) => x.mese.localeCompare(y.mese) || x.etichetta.localeCompare(y.etichetta, "it"),
+        ),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.f.dataDocumento.localeCompare(a.f.dataDocumento) ||
+        b.f.numero.localeCompare(a.f.numero, "it", { numeric: true }) ||
+        b.f.nomeFile.localeCompare(a.f.nomeFile),
+    );
+}

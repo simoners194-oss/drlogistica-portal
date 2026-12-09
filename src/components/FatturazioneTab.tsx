@@ -4,7 +4,8 @@
 // mette il capo progetto, e senza una nota che dice perché la fattura non
 // c'è non si salva. Le attività non si scrivono: si ricostruiscono dalle
 // fatture attive (vedi fatturazione-logic). Il capo progetto parte dal
-// referente della scheda Fornitori e si cambia da qui.
+// referente della scheda Fornitori e si cambia da qui. Il nome del cliente
+// apre le sue ultime fatture presenti su Aruba (Simone 09/12/2026).
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronLeft, ChevronRight, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
@@ -19,11 +20,13 @@ import {
   costruisciAttivita,
   emptyFatturazioneDb,
   etichettaMese,
+  fattureDelCliente,
   gruppiPerCapo,
   meseAdd,
   meseBreve,
   righeDelMese,
   type DocAttivita,
+  type FatturaDiCliente,
   type FatturazioneDb,
   type ModificaFatturazione,
   type RigaFatturazione,
@@ -60,6 +63,241 @@ interface Bozza {
   conclusa: boolean;
 }
 
+/** Il cliente di cui si guardano le fatture, e la riga da cui si è partiti. */
+interface SchedaAperta {
+  clienteKey: string;
+  cliente: string;
+  chiave: string;
+  etichetta: string;
+}
+
+const QUANTE_FATTURE = 15;
+
+/** Le ultime fatture del cliente presenti su Aruba, dalla più recente. In
+ *  evidenza quelle dell'attività della riga da cui si è aperta la finestra. */
+function FattureClienteFinestra({
+  cliente,
+  lista,
+  chiave,
+  etichetta,
+  ultimoFatturato,
+  onChiudi,
+}: {
+  cliente: string;
+  lista: readonly FatturaDiCliente<SpFattura>[];
+  chiave: string;
+  etichetta: string;
+  /** Ultimo mese fatturato dell'attività (YYYY-MM), "" se mai. */
+  ultimoFatturato: string;
+  onChiudi: () => void;
+}) {
+  const { t } = useLang();
+  const [tutte, setTutte] = useState(false);
+  useEffect(() => {
+    const tasto = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onChiudi();
+    };
+    window.addEventListener("keydown", tasto);
+    return () => window.removeEventListener("keydown", tasto);
+  }, [onChiudi]);
+
+  const ultima = lista[0];
+  const unAnnoFa = useMemo(() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }, []);
+  const anno = lista.filter((x) => !x.esclusa && x.f.dataDocumento.slice(0, 10) >= unAnnoFa);
+  const nAnno = anno.filter((x) => !x.nc && !x.annullata).length;
+  const impAnno = anno.reduce((s, x) => s + x.f.imponibile, 0);
+  const visibili = tutte ? lista : lista.slice(0, QUANTE_FATTURE);
+  const th = "px-2 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide";
+  const tdN = "px-2 py-1.5 text-right tabular-nums whitespace-nowrap";
+
+  const mesiDi = (x: FatturaDiCliente<SpFattura>) =>
+    [...new Set(x.voci.map((v) => v.mese))]
+      .sort()
+      .map((m) => `${meseBreve(m)} ${m.slice(2, 4)}`)
+      .join(", ");
+  const descrizioneDi = (x: FatturaDiCliente<SpFattura>) => {
+    const voci = [...new Set(x.voci.map((v) => v.etichetta).filter(Boolean))];
+    if (voci.length) return voci.join(" · ");
+    return (x.f.oggetto || x.f.causaleDoc || "").slice(0, 140);
+  };
+  return (
+    <div
+      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={onChiudi}
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-border bg-card shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-center gap-3 rounded-t-2xl bg-slate-800 px-5 py-3 text-white">
+          <div className="min-w-0">
+            <div className="text-[10px] font-medium uppercase tracking-wider opacity-70">
+              {t("af.fc.titolo")}
+            </div>
+            <div className="truncate text-lg font-bold leading-tight">{cliente}</div>
+          </div>
+          <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs">
+            {lista.length} {t("af.fc.inArchivio")}
+          </span>
+          <button
+            type="button"
+            onClick={onChiudi}
+            className="ml-auto rounded-lg border border-white/30 px-2.5 py-1 text-xs hover:bg-white/10"
+          >
+            {t("common.close")}
+          </button>
+        </div>
+
+        <div className="p-5">
+          {lista.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t("af.fc.nessuna")}</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-border bg-background px-4 py-3">
+                  <div className="text-[11px] font-medium uppercase text-muted-foreground">
+                    {t("af.fc.ultima")}
+                  </div>
+                  <div className="mt-0.5 text-2xl font-bold tabular-nums text-foreground">
+                    {ultima.f.numero}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {dataIt(ultima.f.dataDocumento)} · {fmt(ultima.f.imponibile)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border bg-background px-4 py-3">
+                  <div className="text-[11px] font-medium uppercase text-muted-foreground">
+                    {t("af.fc.dodici")}
+                  </div>
+                  <div className="mt-0.5 text-2xl font-bold tabular-nums text-foreground">
+                    {fmt(impAnno)}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {nAnno} {t("af.fc.dodiciSotto")}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
+                  <div className="text-[11px] font-medium uppercase text-muted-foreground">
+                    {t("af.fc.attivita")}
+                  </div>
+                  <div className="mt-0.5 text-2xl font-bold text-foreground">
+                    {ultimoFatturato ? maiuscola(etichettaMese(ultimoFatturato)) : t("af.fc.mai")}
+                  </div>
+                  <div className="truncate text-[11px] text-muted-foreground" title={etichetta}>
+                    {etichetta}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 overflow-x-auto rounded-xl border border-border">
+                <table className="w-full text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                      <th className={th}>{t("af.fc.colNumero")}</th>
+                      <th className={th}>{t("af.fc.colData")}</th>
+                      <th className={th}>{t("af.fc.colMese")}</th>
+                      <th className={th}>{t("af.fc.colDescr")}</th>
+                      <th className={`${th} text-right`}>{t("af.csvImponibile")}</th>
+                      <th className={`${th} text-right`}>{t("af.fc.colTotale")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibili.map((x) => {
+                      const sua = x.voci.some((v) => v.chiave === chiave);
+                      const spenta = x.annullata || x.esclusa;
+                      return (
+                        <tr
+                          key={x.f.nomeFile}
+                          className={`border-b border-border/50 align-top last:border-b-0 ${sua ? "bg-primary/5" : ""}`}
+                        >
+                          <td
+                            className={`whitespace-nowrap px-2 py-1.5 ${sua ? "border-l-4 border-primary" : "border-l-4 border-transparent"}`}
+                          >
+                            <span
+                              className={`font-semibold ${spenta ? "text-muted-foreground line-through" : x.nc ? "text-rose-700" : ""}`}
+                            >
+                              {x.f.numero}
+                            </span>
+                            {x.nc && (
+                              <span
+                                className="ml-1 rounded bg-rose-100 px-1 text-[10px] font-semibold text-rose-700"
+                                title={t("af.nc")}
+                              >
+                                NC
+                              </span>
+                            )}
+                            {x.annullata && !x.nc && (
+                              <span
+                                className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-medium text-slate-600"
+                                title={t("af.stornata")}
+                              >
+                                {t("af.stornataBreve")}
+                              </span>
+                            )}
+                            {x.esclusa && (
+                              <span
+                                className="ml-1 rounded bg-slate-100 px-1 text-[10px] font-medium text-slate-600"
+                                title={t("af.fc.esclusaTip")}
+                              >
+                                {x.f.statoSdI || t("af.fc.esclusa")}
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-1.5">
+                            {dataIt(x.f.dataDocumento)}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-1.5">{mesiDi(x) || "—"}</td>
+                          <td className="px-2 py-1.5">
+                            <div
+                              className="line-clamp-2"
+                              title={x.f.oggetto || x.f.causaleDoc || undefined}
+                            >
+                              {descrizioneDi(x) || "—"}
+                            </div>
+                          </td>
+                          <td className={`${tdN} ${spenta ? "text-muted-foreground" : ""}`}>
+                            {fmt(x.f.imponibile)}
+                          </td>
+                          <td className={`${tdN} ${spenta ? "text-muted-foreground" : ""}`}>
+                            {fmt(x.f.totale)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="block h-3 w-1 rounded bg-primary" />
+                  {t("af.fc.evidenza")} <b className="text-foreground">{etichetta}</b>
+                </span>
+                {lista.length > QUANTE_FATTURE && (
+                  <button
+                    type="button"
+                    onClick={() => setTutte((v) => !v)}
+                    className="ml-auto rounded-lg border border-border bg-background px-2.5 py-1 text-[12px] text-foreground hover:bg-secondary"
+                  >
+                    {tutte
+                      ? `${t("af.fc.soloUltime")} ${QUANTE_FATTURE}`
+                      : `${t("af.fc.mostraTutte")} (${lista.length})`}
+                  </button>
+                )}
+              </div>
+              <p className="mt-2 text-[11px] text-muted-foreground">{t("af.fc.nota")}</p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function FatturazioneTab() {
   const { t } = useLang();
   const [fatture, setFatture] = useState<SpFattura[] | null>(null);
@@ -78,6 +316,7 @@ export function FatturazioneTab() {
   const [bozza, setBozza] = useState<Bozza | null>(null);
   const [capoBozze, setCapoBozze] = useState<Record<string, string>>({});
   const [salvando, setSalvando] = useState<Set<string>>(new Set());
+  const [scheda, setScheda] = useState<SchedaAperta | null>(null);
 
   useEffect(() => {
     const errori: string[] = [];
@@ -260,6 +499,15 @@ export function FatturazioneTab() {
         r.motivo ? `${r.motivo.da} ${dataIt(r.motivo.il)}` : "",
       ];
     });
+
+  const fattureScheda = useMemo(
+    () => (scheda ? fattureDelCliente(fatture ?? [], attivita, scheda.clienteKey) : []),
+    [scheda, fatture, attivita],
+  );
+  const ultimoFatturatoScheda = useMemo(() => {
+    const a = scheda ? attivita.find((x) => x.chiave === scheda.chiave) : undefined;
+    return a && a.fatturati.length ? a.fatturati[a.fatturati.length - 1] : "";
+  }, [scheda, attivita]);
 
   const loading = fatture == null || db == null || flussi == null;
   const th = "px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide";
@@ -587,9 +835,21 @@ export function FatturazioneTab() {
                               )}
                             </td>
                             <td className="px-3 py-2">
-                              <div className="truncate font-medium" title={r.cliente}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setScheda({
+                                    clienteKey: r.clienteKey,
+                                    cliente: r.cliente,
+                                    chiave: r.chiave,
+                                    etichetta: r.etichetta,
+                                  })
+                                }
+                                title={`${r.cliente}: ${t("af.apriFatture")}`}
+                                className="block max-w-full truncate text-left font-medium underline decoration-border decoration-dotted underline-offset-4 hover:text-primary hover:decoration-primary"
+                              >
                                 {r.cliente}
-                              </div>
+                              </button>
                             </td>
                             <td className="px-3 py-2">
                               <div className="text-foreground">{r.etichetta}</div>
@@ -787,6 +1047,16 @@ export function FatturazioneTab() {
           </div>
           {t("af.nota")}
         </div>
+      )}
+      {scheda && (
+        <FattureClienteFinestra
+          cliente={scheda.cliente}
+          lista={fattureScheda}
+          chiave={scheda.chiave}
+          etichetta={scheda.etichetta}
+          ultimoFatturato={ultimoFatturatoScheda}
+          onChiudi={() => setScheda(null)}
+        />
       )}
     </div>
   );
