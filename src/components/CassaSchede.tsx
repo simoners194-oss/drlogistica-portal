@@ -394,68 +394,233 @@ export function SchedaClienteCassa({
   );
 }
 
-/** Le scadenze dentro una riga fiscale (Fiscale / IVA / Banca): voce,
+/** Dove sta una scadenza fiscale nel foglio: "" = con le altre, nella riga
+ *  del gruppo; "standby" / "standby2" = su una riga a parte in uno dei due
+ *  standby; "sola" = su una riga a parte ma in una colonna normale. */
+export type DoveScadenza = "" | "standby" | "standby2" | "sola";
+export type ScadenzaFiscaleVista = VoceDettaglioCassa & { dove: DoveScadenza };
+type MetaScadenza = Exclude<DoveScadenza, "sola">;
+const DOVE_FIS: readonly {
+  v: MetaScadenza;
+  chiave: "cpr.fisConLeAltre" | "cpr.colStandby" | "cpr.colStandby2";
+}[] = [
+  { v: "", chiave: "cpr.fisConLeAltre" },
+  { v: "standby", chiave: "cpr.colStandby" },
+  { v: "standby2", chiave: "cpr.colStandby2" },
+];
+const DOVE_FIS_ACCESO: Record<MetaScadenza, string> = {
+  // "Con le altre" è lo stato di partenza di quasi tutte: tinta leggera, così
+  // spiccano quelle spostate.
+  "": "border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-900/40 dark:text-rose-200",
+  standby: "border-slate-500 bg-slate-500 text-white",
+  standby2: "border-slate-700 bg-slate-700 text-white",
+};
+const DOVE_FIS_RIQUADRO: Record<DoveScadenza, string> = {
+  "": "bg-rose-100/80 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300",
+  standby: "bg-slate-200/80 text-slate-700 dark:bg-slate-700/60 dark:text-slate-200",
+  standby2: "bg-slate-300/80 text-slate-800 dark:bg-slate-600/70 dark:text-slate-100",
+  sola: "bg-amber-100/80 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200",
+};
+
+/** Le scadenze di una famiglia fiscale (Fiscale / IVA / Banca): voce,
  *  scadenza, modalità, importo — Simone 04/11/2026 ("cliccando sul Fiscale
- *  voglio che si apra il popup con i dettagli"). */
+ *  voglio che si apra il popup con i dettagli").
+ *  Dalla 1.129.0 (Simone 11/12/2026: "metti in stand by del fiscale per
+ *  questo mese irap, redditi e tassazione sugli utili", "rendimele anche
+ *  separabili manualmente") ogni scadenza si sposta da sola: Standby o
+ *  Standby 2 la toglie dalla riga del gruppo e la mette su una riga a parte
+ *  del foglio, "Con le altre" la riporta. Una alla volta coi tre pulsanti
+ *  della riga, oppure più insieme con le spunte, come le fatture dei clienti. */
 export function SchedaFiscaleCassa({
   nome,
   voci,
-  importo,
+  corretta,
   fonte,
+  onSposta,
   onChiudi,
 }: {
   nome: string;
-  voci: readonly VoceDettaglioCassa[];
-  importo: number;
+  voci: readonly ScadenzaFiscaleVista[];
+  /** La riga del gruppo con l'importo scritto a mano: quanto vale nel foglio
+   *  e quanto fanno le sue scadenze. */
+  corretta?: { importo: number; origine: number };
   /** Da quale file viene lo scadenzario (1.120.0). */
   fonte?: string;
+  /** Sposta una o più scadenze (le loro chiavi); assente = sola lettura. */
+  onSposta?: (chiavi: string[], dove: MetaScadenza) => void;
   onChiudi: () => void;
 }) {
   const { t } = useLang();
+  const [spuntate, setSpuntate] = useState<ReadonlySet<string>>(new Set());
   const righe = [...voci].sort(
     (a, b) => a.data.localeCompare(b.data) || a.nome.localeCompare(b.nome, "it"),
   );
-  const somma = righe.reduce((s, v) => s + v.importo, 0);
+  const sommaDi = (l: readonly ScadenzaFiscaleVista[]) => l.reduce((s, v) => s + v.importo, 0);
+  const somma = sommaDi(righe);
+  const spostabili = righe.filter((v) => v.chiave);
+  const scelta = Boolean(onSposta) && spostabili.length > 0;
+  const selezionate = spostabili.filter((v) => spuntate.has(v.chiave!));
+  const tutteSpuntate = spostabili.length > 0 && selezionate.length === spostabili.length;
+  const spunta = (chiave: string) =>
+    setSpuntate((prima) => {
+      const next = new Set(prima);
+      if (next.has(chiave)) next.delete(chiave);
+      else next.add(chiave);
+      return next;
+    });
+  const sposta = (chiavi: string[], v: MetaScadenza) => {
+    if (!onSposta || !chiavi.length) return;
+    onSposta(chiavi, v);
+    setSpuntate(new Set());
+  };
+  const blocchi: readonly { v: DoveScadenza; etichetta: string }[] = [
+    ...DOVE_FIS.map((d) => ({ v: d.v as DoveScadenza, etichetta: t(d.chiave) })),
+    { v: "sola", etichetta: t("cpr.fisRigaAParte") },
+  ];
   const th = "py-1 pr-3 text-left text-[11px] uppercase text-muted-foreground";
   return (
     <Finestra
       titolo={nome}
       sottotitolo={`${t("cpr.schedaFiscale")}: ${righe.length}`}
+      larga={scelta}
       onChiudi={onChiudi}
     >
+      {scelta && (
+        <div className="mb-3 rounded-xl border border-border bg-muted/30 p-3">
+          <div className="flex flex-wrap items-stretch gap-2">
+            {blocchi.map((b) => {
+              const l = righe.filter((v) => v.dove === b.v);
+              if (b.v === "sola" && !l.length) return null;
+              return (
+                <div
+                  key={b.v || "altre"}
+                  className={`flex min-w-[130px] flex-col rounded-lg px-3 py-1.5 leading-tight ${DOVE_FIS_RIQUADRO[b.v]}`}
+                >
+                  <span className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
+                    {b.etichetta} · {l.length} {t("cpr.fisScadBreve")}
+                  </span>
+                  <span className="text-[15px] font-bold tabular-nums">{fmt(sommaDi(l))}</span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">{t("cpr.fisGuida")}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="text-muted-foreground">
+              {selezionate.length
+                ? `${selezionate.length} ${t("cpr.sceltaSelezionate")} · ${fmt(sommaDi(selezionate))}`
+                : t("cpr.fisNessuna")}
+            </span>
+            {DOVE_FIS.map((d) => (
+              <button
+                key={d.v || "altre"}
+                type="button"
+                disabled={!selezionate.length}
+                onClick={() =>
+                  sposta(
+                    selezionate.map((v) => v.chiave!),
+                    d.v,
+                  )
+                }
+                className="rounded-lg border border-border bg-background px-2.5 py-1 font-medium hover:bg-muted disabled:opacity-40"
+              >
+                → {t(d.chiave)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <table className="w-full text-[13px]">
         <thead>
           <tr className="border-b border-border">
+            {scelta && (
+              <th className="w-7 py-1 pr-2">
+                <input
+                  type="checkbox"
+                  checked={tutteSpuntate}
+                  onChange={() =>
+                    setSpuntate(
+                      tutteSpuntate ? new Set() : new Set(spostabili.map((v) => v.chiave!)),
+                    )
+                  }
+                  title={t("cpr.sceltaTutte")}
+                />
+              </th>
+            )}
             <th className={th}>{t("cpr.colScadenza")}</th>
             <th className={th}>{t("cpr.colVoce")}</th>
             <th className={th}>{t("cpr.colModalita")}</th>
             <th className={`${th} text-right`}>{t("fis.colImporto")}</th>
+            {scelta && <th className={`${th} pl-3`}>{t("cpr.sceltaDove")}</th>}
           </tr>
         </thead>
         <tbody>
           {righe.map((v, i) => (
-            <tr key={`${v.data}|${v.nome}|${i}`} className="border-b border-border/40">
+            <tr
+              key={v.chiave ?? `${v.data}|${v.nome}|${i}`}
+              className={`border-b border-border/40 ${v.chiave && spuntate.has(v.chiave) ? "bg-primary/5" : ""}`}
+            >
+              {scelta && (
+                <td className="py-1 pr-2">
+                  {v.chiave && (
+                    <input
+                      type="checkbox"
+                      checked={spuntate.has(v.chiave)}
+                      onChange={() => spunta(v.chiave!)}
+                    />
+                  )}
+                </td>
+              )}
               <td className="py-1 pr-3 whitespace-nowrap">{ddmmyy(v.data)}</td>
               <td className="py-1 pr-3">{v.nome}</td>
               <td className="py-1 pr-3 text-[12px] text-muted-foreground">{v.extra ?? ""}</td>
               <td className="py-1 text-right tabular-nums whitespace-nowrap">{fmt(v.importo)}</td>
+              {scelta && (
+                <td className="py-1 pl-3">
+                  {v.chiave && (
+                    <span className="inline-flex items-center gap-1">
+                      {DOVE_FIS.map((d) => (
+                        <button
+                          key={d.v || "altre"}
+                          type="button"
+                          onClick={() => v.dove !== d.v && sposta([v.chiave!], d.v)}
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap ${
+                            v.dove === d.v
+                              ? DOVE_FIS_ACCESO[d.v]
+                              : "border-border text-muted-foreground hover:bg-muted"
+                          }`}
+                        >
+                          {t(d.chiave)}
+                        </button>
+                      ))}
+                      {v.dove === "sola" && (
+                        <span className="rounded border border-amber-400 px-1 text-[10px] font-semibold whitespace-nowrap text-amber-800 dark:text-amber-200">
+                          {t("cpr.fisRigaAParte")}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr className="border-t border-border font-semibold">
-            <td className="py-1.5 pr-3" colSpan={3}>
+            <td className="py-1.5 pr-3" colSpan={scelta ? 4 : 3}>
               {t("cpr.apertoTot")}
-              {Math.abs(somma - importo) > 0.005 && (
-                <span className="ml-2 font-normal text-muted-foreground">
-                  ({t("cpr.importoOrigine")} {fmt(somma)})
-                </span>
-              )}
             </td>
-            <td className="py-1.5 text-right tabular-nums">{fmt(importo)}</td>
+            <td className="py-1.5 text-right tabular-nums">{fmt(somma)}</td>
+            {scelta && <td />}
           </tr>
         </tfoot>
       </table>
+      {corretta && Math.abs(corretta.importo - corretta.origine) > 0.005 && (
+        <p className="mt-3 rounded-lg border border-amber-400 bg-amber-50 px-3 py-1.5 text-[12px] text-amber-900 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100">
+          {t("cpr.fisCorretta")} <b className="tabular-nums">{fmt(corretta.importo)}</b>{" "}
+          {t("cpr.fisAlPosto")} <span className="tabular-nums">{fmt(corretta.origine)}</span>
+        </p>
+      )}
       {fonte && (
         <p className="mt-3 text-[11px] text-muted-foreground">
           {t("cpr.fiscaleFonte")} {fonte}

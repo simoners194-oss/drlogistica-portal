@@ -36,6 +36,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.129.0",
+    date: "2026-12-11",
+    entries: [
+      {
+        title: "Cassa proprietà: le scadenze fiscali si spostano una per una",
+        description:
+          "Un clic su Fiscale, IVA o Banca apre la finestra con le scadenze della riga. Per ognuna ci sono tre pulsanti: Con le altre, Standby e Standby 2. Standby o Standby 2 toglie quella scadenza dalla riga e la mette su una riga a parte del foglio, nella colonna scelta. Con le altre la riporta nella riga. Con le spunte se ne spostano più insieme. In cima i totali: quanto resta con le altre, quanto è in Standby e quanto in Standby 2. Se nel file dello scadenzario cambia l'importo la scadenza resta dov'è, quando è pagata esce dal foglio. Prima la riga si spostava solo tutta insieme. Nel Manuale la voce nuova nella Cassa proprietà.",
+        tag: "feature",
+        audience: "direzione",
+      },
+      {
+        title: "Stipendi: MS Express chiuso con ottobre",
+        description:
+          "Da novembre 2026 la stima degli stipendi nella Cassa proprietà non conta più l'appalto MS Express.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.128.0",
     date: "2026-12-09",
     entries: [

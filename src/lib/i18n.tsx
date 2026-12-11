@@ -1395,6 +1395,14 @@ const en = {
   "fc.fiscaleLetto": "read on",
   "fc.fiscaleCambiate": "deadlines changed",
   "cpr.fiscaleFonte": "From the tax schedule:",
+  "cpr.fisConLeAltre": "With the others",
+  "cpr.fisScadBreve": "items",
+  "cpr.fisGuida":
+    'Each due item moves on its own: Standby or Standby 2 takes it out of the row and puts it on a row of its own in the sheet. "With the others" puts it back, and drops the note and the amount written on that row.',
+  "cpr.fisNessuna": "Tick the due items to move them together:",
+  "cpr.fisRigaAParte": "row of its own",
+  "cpr.fisCorretta": "The row in the sheet has a hand-written amount:",
+  "cpr.fisAlPosto": "instead of",
   "fc.notaFiscale":
     "Tax rows without a manual value = exact amounts from the schedule (≈ only marks the automatic source):",
   "fc.autoTipFiscale":
@@ -3921,6 +3929,14 @@ const it: Record<DictKey, string> = {
   "fc.fiscaleLetto": "letto il",
   "fc.fiscaleCambiate": "scadenze cambiate",
   "cpr.fiscaleFonte": "Dallo scadenzario:",
+  "cpr.fisConLeAltre": "Con le altre",
+  "cpr.fisScadBreve": "scad.",
+  "cpr.fisGuida":
+    'Ogni scadenza si sposta da sola: Standby o Standby 2 la toglie dalla riga e la mette su una riga a parte del foglio. "Con le altre" la riporta nella riga, e toglie la nota e l\'importo scritti su quella riga.',
+  "cpr.fisNessuna": "Spunta le scadenze per spostarle insieme:",
+  "cpr.fisRigaAParte": "riga a parte",
+  "cpr.fisCorretta": "La riga del foglio ha l'importo scritto a mano:",
+  "cpr.fisAlPosto": "al posto di",
   "fc.notaFiscale":
     "Voci fiscali senza valore manuale = importi esatti dallo scadenziario (il ≈ segnala solo la fonte automatica):",
   "fc.autoTipFiscale":

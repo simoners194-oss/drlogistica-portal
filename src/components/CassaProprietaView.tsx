@@ -33,6 +33,7 @@ import {
   SchedaClienteCassa,
   SchedaFiscaleCassa,
   SchedaGruppoCassa,
+  type ScadenzaFiscaleVista,
 } from "@/components/CassaSchede";
 import type { FatturaConStato, TerminePagamento } from "@/lib/fatture-logic";
 import type {
@@ -717,7 +718,13 @@ export function CassaProprietaView({
   // aprono la scheda dei Flussi tramite onApriFornitore.
   const [clienteAperto, setClienteAperto] = useState<string | null>(null);
   const [gruppoAperto, setGruppoAperto] = useState<Cella | null>(null);
-  const [fiscaleAperto, setFiscaleAperto] = useState<Cella | null>(null);
+  // La finestra del Fiscale: la riga cliccata e la sua colonna automatica
+  // (questo mese / 1-N / oltre), che tiene insieme le scadenze della stessa
+  // famiglia anche quando una esce dal gruppo e va su una riga a parte.
+  const [fiscaleAperto, setFiscaleAperto] = useState<{
+    c: Cella;
+    auto?: SecchioCassa | "oltre";
+  } | null>(null);
 
   // LETTURA FALLITA (1.115.0, incidente del 12/11/2026: Microsoft 365 ha
   // rifiutato le letture per qualche minuto e il foglio è uscito vuoto, col
@@ -951,6 +958,22 @@ export function CassaProprietaView({
   const togli = (c: Cella) => {
     if (c.tipo === "manuale" || c.tipo === "amex") eliminaManuale(c.chiave.slice(4));
     else setStato(c.chiave, { x: true });
+  };
+  // SCADENZE FISCALI UNA PER UNA (1.129.0, Simone 11/12/2026: "rendimele anche
+  // separabili manualmente"). Standby o Standby 2 scrive la colonna sulla
+  // chiave della singola scadenza: da li' in poi sta su una riga a parte.
+  // "Con le altre" cancella tutto quello che c'e' su quella chiave (colonna,
+  // nota, importo) e la scadenza torna nella riga del gruppo. Un salvataggio
+  // solo anche per piu' scadenze insieme.
+  const spostaScadenzeFiscali = (chiavi: string[], dove: "" | "standby" | "standby2") => {
+    if (!db) return;
+    const stati = { ...db.stati };
+    for (const k of chiavi) {
+      if (!k.startsWith("fiscv|")) continue;
+      if (dove) stati[k] = { ...(stati[k] ?? {}), b: dove };
+      else delete stati[k];
+    }
+    void salva({ ...db, stati });
   };
   // Priorità della nota (agenda) e data attesa (calendario entrate).
   const setPriorita = (c: Cella, p: PrioritaCassa | undefined) => {
@@ -1272,6 +1295,41 @@ export function CassaProprietaView({
   // dello schermo (più grande su una TV grande, più piccolo se serve).
   const zoomTv = tv && finestra.w > 0 ? Math.round((finestra.w / LARGHEZZA_TV) * 1000) / 1000 : 1;
   const soloLettura = Boolean(foto) || (tv && !tvModifica);
+  // Le scadenze nella finestra del Fiscale: tutta la famiglia (Fiscale / IVA /
+  // Banca) della stessa colonna automatica, quelle ancora nella riga del
+  // gruppo e quelle su una riga a parte. In una fotografia, o se la riga non
+  // c'e' piu', solo quelle della riga cliccata.
+  const righeFiscaliAperte =
+    fiscaleAperto?.auto && !foto
+      ? [...esito.righe, ...esito.oltre].filter(
+          (r) =>
+            r.tipo === "fiscale" &&
+            !r.entrata &&
+            r.tipologia === fiscaleAperto.c.tipologia &&
+            r.secchioAuto === fiscaleAperto.auto,
+        )
+      : [];
+  const scadenzeFiscaliAperte: ScadenzaFiscaleVista[] = !fiscaleAperto
+    ? []
+    : righeFiscaliAperte.length
+      ? righeFiscaliAperte.flatMap((r) =>
+          (r.voci ?? []).map((v) => ({
+            ...v,
+            dove: !r.chiave.startsWith("fiscv|")
+              ? ("" as const)
+              : r.secchio === "standby" || r.secchio === "standby2"
+                ? r.secchio
+                : ("sola" as const),
+          })),
+        )
+      : (fiscaleAperto.c.voci ?? []).map((v) => ({ ...v, dove: "" as const }));
+  // La riga del gruppo con l'importo scritto a mano: la finestra lo dice.
+  const gruppoFiscaleAperto = righeFiscaliAperte.find((r) => r.chiave.startsWith("fiscg|"));
+  const fiscaleCorretta = gruppoFiscaleAperto
+    ? { importo: gruppoFiscaleAperto.importo, origine: gruppoFiscaleAperto.importoOrigine }
+    : fiscaleAperto && !righeFiscaliAperte.length
+      ? { importo: fiscaleAperto.c.importo, origine: fiscaleAperto.c.importoOrigine }
+      : undefined;
 
   return (
     <div
@@ -1515,7 +1573,14 @@ export function CassaProprietaView({
           onApriFornitore={onApriFornitore}
           onApriCliente={setClienteAperto}
           onApriGruppo={setGruppoAperto}
-          onApriFiscale={setFiscaleAperto}
+          onApriFiscale={(c) =>
+            setFiscaleAperto({
+              c,
+              auto: foto
+                ? undefined
+                : [...esito.righe, ...esito.oltre].find((r) => r.chiave === c.chiave)?.secchioAuto,
+            })
+          }
           oggi={oggi}
         />
         {clienteAperto && (
@@ -1554,10 +1619,11 @@ export function CassaProprietaView({
         )}
         {fiscaleAperto && (
           <SchedaFiscaleCassa
-            nome={fiscaleAperto.nome}
-            voci={fiscaleAperto.voci ?? []}
-            importo={fiscaleAperto.importo}
+            nome={fiscaleAperto.c.tipologia || fiscaleAperto.c.nome}
+            voci={scadenzeFiscaliAperte}
+            corretta={fiscaleCorretta}
             fonte={fiscaleFonte}
+            onSposta={soloLettura || !fiscaleAperto.auto ? undefined : spostaScadenzeFiscali}
             onChiudi={() => setFiscaleAperto(null)}
           />
         )}

@@ -77,6 +77,9 @@ export interface VoceDettaglioCassa {
   importo: number;
   data: string;
   extra?: string;
+  /** Chiave della singola scadenza fiscale (1.129.0): con una decisione sua
+   *  la scadenza esce dalla riga del gruppo e sta su una riga a parte. */
+  chiave?: string;
 }
 
 /** Stato salvato per riga (chiave stabile): colonna scelta, nota, flag. */
@@ -518,6 +521,8 @@ export const CHIUSURE_APPALTI: Record<string, string> = {
   "UNIVEX SAVONA": "2026-10",
   // Widem (Valsamoggia) chiuso il 30/09/2026 — Simone 04/11/2026.
   WIDEM: "2026-09",
+  // MS Express: da novembre 2026 niente più stipendi — Simone 11/12/2026.
+  "MS EXPRESS": "2026-10",
 };
 export function appaltoChiuso(
   appalto: string,
@@ -907,6 +912,20 @@ export function gruppoFiscale(
   if (sc.categoria === "finanziamento") return "banca";
   if (sc.categoria === "corrente" && /\biva\b/i.test(sc.voce) && ivaDaPagare(sc)) return "iva";
   return "fiscale";
+}
+
+/** Chiave della SINGOLA scadenza fiscale nel foglio (1.129.0, Simone
+ *  11/12/2026: "rendimele anche separabili manualmente"). Voce, anno, periodo
+ *  e data di pagamento, senza l'importo: se nel file cambia la cifra la
+ *  decisione resta, se cambia la data è un'altra scadenza. Due scadenze con
+ *  la stessa chiave (caso vero: due "IVA II TRIMESTRE" al 31/12/2026) si
+ *  distinguono col numero d'ordine nel file, dalla seconda in poi. */
+export function chiaveScadenzaCassa(
+  sc: Pick<ScadenzaFiscale, "voce" | "anno" | "periodo" | "dataPagamento">,
+  ordine = 1,
+): string {
+  const base = `fiscv|${sc.voce.trim()}|${sc.anno ?? ""}|${(sc.periodo ?? "").trim()}|${sc.dataPagamento.slice(0, 10)}`;
+  return ordine > 1 ? `${base}|${ordine}` : base;
 }
 
 /** Scadenza naturale dell'IVA del periodo: mensile = 16 del mese dopo;
@@ -1387,8 +1406,21 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       dett: VoceDettaglioCassa[];
     }
   >();
+  // SCADENZE SEPARATE A MANO (1.129.0, Simone 11/12/2026: "metti in stand by
+  // del fiscale per questo mese irap, redditi e tassazione sugli utili",
+  // "rendimele anche separabili manualmente"). La riga Fiscale si spostava
+  // solo tutta insieme. Ogni scadenza ha la sua chiave: con una decisione
+  // sua (colonna, nota, importo) esce dal gruppo e sta su una riga a parte,
+  // che si sposta come le altre; tolta la decisione torna con le altre.
+  // L'ordine tra scadenze uguali conta anche quelle già pagate, così la
+  // chiave non cambia quando la prima viene saldata.
+  const ordineFis = new Map<string, number>();
   for (const sc of input.fiscale) {
-    if (sc.pagato || !sc.dataPagamento || scadenzaPrevisionale(sc)) continue;
+    if (!sc.dataPagamento) continue;
+    const base = chiaveScadenzaCassa(sc);
+    const ordine = (ordineFis.get(base) ?? 0) + 1;
+    ordineFis.set(base, ordine);
+    if (sc.pagato || scadenzaPrevisionale(sc)) continue;
     const scad = sc.dataPagamento.slice(0, 10);
     const auto = secchioAuto(scad);
     const gruppo = gruppoFiscale(sc);
@@ -1419,18 +1451,38 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       });
       continue;
     }
-    const k = `${gruppo}|${auto}`;
-    const g = gruppiFis.get(k) ?? { gruppo, auto, importo: 0, n: 0, scad, voci: [], dett: [] };
-    g.importo = r2(g.importo + Math.abs(sc.importo));
-    g.n++;
-    if (scad < g.scad) g.scad = scad;
-    g.voci.push([sc.voce, sc.periodo].filter(Boolean).join(" "));
-    g.dett.push({
+    const chiaveVoce = chiaveScadenzaCassa(sc, ordine);
+    const voce: VoceDettaglioCassa = {
       nome: [sc.voce, sc.periodo].filter(Boolean).join(" "),
       importo: r2(Math.abs(sc.importo)),
       data: scad,
       extra: sc.modalita,
-    });
+      chiave: chiaveVoce,
+    };
+    if (db.stati[chiaveVoce]) {
+      grezze.push({
+        chiave: chiaveVoce,
+        tipo: "fiscale",
+        controparte: `${NOME_GRUPPO_FISCALE[gruppo]} · ${voce.nome}`,
+        descrizione: sc.modalita ?? "",
+        importo: voce.importo,
+        scadenza: scad,
+        certa: true,
+        entrata: false,
+        documenti: 1,
+        editabile: true,
+        tipologia: NOME_GRUPPO_FISCALE[gruppo],
+        voci: [voce],
+      });
+      continue;
+    }
+    const k = `${gruppo}|${auto}`;
+    const g = gruppiFis.get(k) ?? { gruppo, auto, importo: 0, n: 0, scad, voci: [], dett: [] };
+    g.importo = r2(g.importo + voce.importo);
+    g.n++;
+    if (scad < g.scad) g.scad = scad;
+    g.voci.push(voce.nome);
+    g.dett.push(voce);
     gruppiFis.set(k, g);
   }
   for (const [k, g] of gruppiFis)
