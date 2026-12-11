@@ -517,6 +517,9 @@ export interface StipendiCassaRiga {
   /** Stima per chi nel foglio del mese non ha ancora l'importo (appalto
    *  compilato a metà): riga a parte, accanto a quella vera dell'appalto. */
   inAttesa?: boolean;
+  /** Stima a mese pieno di un appalto nuovo, il cui unico mese caricato è
+   *  parziale (vedi MESI_PARZIALI_APPALTI). */
+  pieno?: boolean;
 }
 
 /** Appalti chiusi (Simone 20/10/2026): ultimo mese di competenza con
@@ -532,16 +535,57 @@ export const CHIUSURE_APPALTI: Record<string, string> = {
   WIDEM: "2026-09",
   // MS Express: da novembre 2026 niente più stipendi — Simone 11/12/2026.
   "MS EXPRESS": "2026-10",
+  // Posta Doc Magazzino: l'appalto è chiuso ma tre persone restano "per ora
+  // fino al 31/12" — Simone 11/12/2026. Il prefisso più lungo vince su
+  // "POSTA DOC": dicembre 2026 è ancora da stimare, gennaio no.
+  "POSTA DOC MAGAZZINO": "2026-12",
+  "POSTADOC MAGAZZINO": "2026-12",
 };
+/** Vale il prefisso PIÙ LUNGO che combacia (1.129.1): così un appalto può
+ *  restare aperto più a lungo del suo gruppo ("POSTA DOC MAGAZZINO" fino a
+ *  dicembre, il resto di "POSTA DOC" fino a settembre). A pari lunghezza
+ *  vince la chiusura scritta nel foglio su quella fissa. */
 export function appaltoChiuso(
   appalto: string,
   meseCompetenza: string,
   chiusure: Record<string, string> = CHIUSURE_APPALTI,
 ): boolean {
   const a = appalto.trim().toUpperCase();
-  for (const [prefisso, ultimo] of Object.entries({ ...CHIUSURE_APPALTI, ...chiusure }))
-    if (a.startsWith(prefisso.toUpperCase()) && meseCompetenza > ultimo) return true;
-  return false;
+  let lungo = -1;
+  let ultimoMese = "";
+  for (const [prefisso, ultimo] of Object.entries({ ...CHIUSURE_APPALTI, ...chiusure })) {
+    const p = prefisso.trim().toUpperCase();
+    if (p && a.startsWith(p) && p.length >= lungo) {
+      lungo = p.length;
+      ultimoMese = ultimo;
+    }
+  }
+  return lungo >= 0 && meseCompetenza > ultimoMese;
+}
+
+/** IL PRIMO MESE DI UN APPALTO NUOVO È PARZIALE (1.129.1, Simone 11/12/2026:
+ *  "è un mese parziale, quello di novembre. Per la stima calcola…"). iMile è
+ *  partito a novembre 2026 e nel foglio di novembre vale 9.715,00: la stima
+ *  di dicembre, fatta sulla media, usciva uguale. Un mese parziale non è una
+ *  base per stimare: finché è l'ultimo caricato, l'appalto si stima col suo
+ *  MESE PIENO; quando è il penultimo, si stima sull'ultimo mese da solo,
+ *  senza fare la media col parziale. Dal mese dopo la regola non pesa più.
+ *  Mese pieno di iMile: 20.320,00 su 16 persone, conto dato da Simone
+ *  l'11/12/2026 (ore del mese per la paga oraria, più gli straordinari
+ *  previsti). Se il conto cambia, si cambia qui. */
+export const MESI_PARZIALI_APPALTI: Record<
+  string,
+  { mese: string; importo: number; dipendenti: number }
+> = {
+  IMILE: { mese: "2026-11", importo: 20320, dipendenti: 16 },
+};
+export function meseParzialeAppalto(
+  appalto: string,
+): { mese: string; importo: number; dipendenti: number } | undefined {
+  const a = appalto.trim().toUpperCase();
+  for (const [prefisso, regola] of Object.entries(MESI_PARZIALI_APPALTI))
+    if (a.startsWith(prefisso)) return regola;
+  return undefined;
 }
 
 /** IL FOGLIO DEL MESE A METÀ (1.129.0, Simone 11/12/2026: "aggiungi la
@@ -594,7 +638,16 @@ export function stipendiInAttesa(
     gia.add(chiave);
     const due = m2.get(chiave) ?? 0;
     const l = vuote.get(appalto) ?? [];
-    l.push({ chiave, appalto, stima: due > 0.005 ? (prima + due) / 2 : prima });
+    // Il mese prima era il mese parziale dell'appalto (1.129.1): non è una
+    // base, a ognuno va la sua parte del mese pieno.
+    const parz = meseParzialeAppalto(appalto);
+    const stima =
+      parz && parz.mese === mesePrima(ultimo)
+        ? parz.importo / Math.max(1, parz.dipendenti)
+        : due > 0.005
+          ? (prima + due) / 2
+          : prima;
+    l.push({ chiave, appalto, stima });
     vuote.set(appalto, l);
   }
   const persone = [...vuote.entries()]
@@ -724,18 +777,28 @@ export function stipendiDaPagare(
         a.dip++;
         perAppalto.set(p.appalto, a);
       }
+      // Appalti il cui ultimo mese caricato è il loro mese parziale (1.129.1):
+      // la stima è il mese pieno, non la somma delle persone.
+      const pieni = new Map<string, { importo: number; dipendenti: number }>();
       for (const d of ultimoNetti?.dipendenti ?? []) {
         const k = (d.appalto ?? "").trim() || "Altri";
         if (appaltoChiuso(k, mese, chiusure)) continue;
         const imp = Number(d.stipendio) || 0;
         if (imp <= 0.005) continue;
-        const p = prec.get(chiaveNome(d.nome)) ?? 0;
+        const parz = meseParzialeAppalto(k);
+        if (parz && parz.mese === ultimo) {
+          pieni.set(k, parz);
+          continue;
+        }
+        // Il mese prima era il parziale: vale l'ultimo mese da solo.
+        const p = parz && parz.mese === mesePrima(ultimo) ? 0 : (prec.get(chiaveNome(d.nome)) ?? 0);
         const stima = p > 0.005 ? (imp + p) / 2 : imp;
         const a = perAppalto.get(k) ?? { tot: 0, dip: 0 };
         a.tot += stima;
         a.dip++;
         perAppalto.set(k, a);
       }
+      for (const [k, parz] of pieni) perAppalto.set(k, { tot: parz.importo, dip: parz.dipendenti });
       for (const [appalto, a] of perAppalto)
         out.push({
           appalto,
@@ -744,6 +807,7 @@ export function stipendiDaPagare(
           importo: r2(a.tot),
           dipendenti: a.dip,
           stima: true,
+          ...(pieni.has(appalto) ? { pieno: true } : {}),
         });
     }
   }
@@ -1484,7 +1548,7 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       chiave: `${s.tfr ? "tfr" : s.inAttesa ? "stipa" : "stip"}|${s.meseCompetenza}|${s.appalto}`,
       tipo: "stipendi",
       controparte: `${s.tfr ? "TFR" : "Stipendi"} ${s.appalto}`,
-      descrizione: `${s.stima ? "stima · " : ""}${etichettaMeseCassa(s.meseCompetenza)} · ${s.dipendenti} dip.${s.inAttesa ? " senza importo nel foglio" : ""}`,
+      descrizione: `${s.stima ? "stima · " : ""}${etichettaMeseCassa(s.meseCompetenza)} · ${s.dipendenti} dip.${s.inAttesa ? " senza importo nel foglio" : ""}${s.pieno ? " · mese pieno" : ""}`,
       importo: s.importo,
       scadenza: `${s.mesePagamento}-10`,
       certa: true,

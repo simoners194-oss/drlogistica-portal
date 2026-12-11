@@ -36,6 +36,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.129.1",
+    date: "2026-12-11",
+    entries: [
+      {
+        title: "Stipendi: il primo mese di un appalto nuovo non fa da base alla stima",
+        description:
+          "iMile è partito a novembre 2026 e il foglio di novembre è un mese parziale. La stima di dicembre nella Cassa proprietà, fatta sulla media, usciva uguale a novembre. Ora, finché il mese parziale è l'ultimo caricato, iMile si stima col suo mese pieno: 20.320,00 su 16 persone, e sulla riga c'è scritto \"mese pieno\". Quando arriva il foglio di dicembre la stima del mese dopo si fa su dicembre da solo, senza la media col mese parziale. Dal mese successivo torna la media di sempre.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+      {
+        title: "Stipendi: Posta Doc Magazzino stimato fino a dicembre",
+        description:
+          "L'appalto Posta Doc è chiuso da settembre, ma tre persone del Magazzino restano per ora fino al 31/12. La Cassa proprietà stima i loro stipendi anche per dicembre e non più da gennaio. Per il resto di Posta Doc non cambia niente.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.129.0",
     date: "2026-12-11",
     entries: [
