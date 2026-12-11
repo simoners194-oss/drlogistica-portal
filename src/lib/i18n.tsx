@@ -940,7 +940,8 @@ const en = {
   "stip.finanziarie": "Finance companies (salary assignments)",
   "stip.tfrTitolo": "Severance pay (TFR) to settle",
   "stip.tfrDesc":
-    "From the TFR column of Stipendi Dr: it comes on top of the salary balance. In Cassa propriet\u00e0 it is a separate row for each contract. People ticked as Paid no longer show in the Cassa.",
+    "From the TFR column of Stipendi Dr. When the sheet's balance already includes it, it is counted once. In Cassa propriet\u00e0 it is a separate row for each contract. People ticked as Paid no longer show in the Cassa.",
+  "stip.tfrDiCui": "of which",
   "stip.tfrPagati": "paid",
   "stip.tfrResta": "still to pay",
   "stip.tfrPagatoTip":
@@ -3471,7 +3472,8 @@ const it: Record<DictKey, string> = {
   "stip.finanziarie": "Finanziarie (cessioni del quinto)",
   "stip.tfrTitolo": "TFR da liquidare",
   "stip.tfrDesc":
-    "Dalla colonna TFR di Stipendi Dr: \u00e8 in pi\u00f9 rispetto al saldo dello stipendio. Nella Cassa propriet\u00e0 \u00e8 una riga a parte per ogni appalto. Chi ha la spunta Pagato non esce pi\u00f9 nella Cassa.",
+    "Dalla colonna TFR di Stipendi Dr. Quando il saldo del foglio lo comprende gi\u00e0, si conta una volta sola. Nella Cassa propriet\u00e0 \u00e8 una riga a parte per ogni appalto. Chi ha la spunta Pagato non esce pi\u00f9 nella Cassa.",
+  "stip.tfrDiCui": "di cui",
   "stip.tfrPagati": "pagati",
   "stip.tfrResta": "restano da pagare",
   "stip.tfrPagatoTip":

@@ -48,9 +48,34 @@ export interface NettoDipendente {
   anticipo: number;
   addebito: number;
   saldo: number;
-  /** TFR da liquidare (colonna TFR del foglio, c'è da ottobre 2026): è IN PIÙ
-   *  rispetto al saldo dello stipendio. Assente = nessun TFR. */
+  /** TFR da liquidare (colonna TFR del foglio, c'è da ottobre 2026). Se è
+   *  dentro al saldo o in più lo dice `tfrNelSaldo`. Assente = nessun TFR. */
   tfr?: number;
+}
+
+/** IL SALDO CHE COMPRENDE GIÀ IL TFR (1.129.0). Nel foglio la formula del
+ *  SALDO è diventata STIPENDIO + TFR − ANTICIPO − ADDEBITO: sommare anche la
+ *  colonna TFR lo contava due volte (11/12/2026: 6.292,43 in più su novembre).
+ *  Si capisce riga per riga dai conti: vero se il saldo torna col TFR dentro.
+ *  Se torna senza, o è scritto a mano, il TFR resta in più come prima. */
+export function tfrNelSaldo(
+  d: Pick<NettoDipendente, "stipendio" | "anticipo" | "addebito" | "saldo" | "tfr">,
+): boolean {
+  const tfr = d.tfr ?? 0;
+  if (!(tfr > 0.005)) return false;
+  const senza = d.stipendio - d.anticipo - d.addebito;
+  return Math.abs(d.saldo - (senza + tfr)) < 0.01 && Math.abs(d.saldo - senza) >= 0.01;
+}
+
+/** Il TFR che resta da versare a una persona: tutto, se è in più rispetto al
+ *  saldo; la parte del saldo che lo copre, se è dentro (zero quando
+ *  l'anticipo ha già coperto anche il TFR). */
+export function tfrDaVersare(
+  d: Pick<NettoDipendente, "stipendio" | "anticipo" | "addebito" | "saldo" | "tfr">,
+): number {
+  const tfr = d.tfr ?? 0;
+  if (!(tfr > 0.005)) return 0;
+  return tfrNelSaldo(d) ? Math.min(tfr, Math.max(0, d.saldo)) : tfr;
 }
 
 export interface NettiMese {
@@ -65,6 +90,11 @@ export interface NettiMese {
   totaleSaldo: number;
   /** Somma dei TFR da liquidare del mese (assente se non ce ne sono). */
   totaleTfr?: number;
+  /** Righe del foglio col nome ma con la cella STIPENDIO ancora vuota (lo
+   *  zero scritto non conta): il foglio del mese si compila un po' alla
+   *  volta, e finché un appalto è a metà la Cassa proprietà tiene la stima
+   *  per queste persone (1.129.0). Assente se non ce ne sono. */
+  senzaImporto?: { nome: string; appalto?: string }[];
 }
 
 /** Riga della "Mappatura Dipendenti" (Personale\DIPENDENTI): anagrafica
@@ -583,6 +613,7 @@ export function parseStipendiDr(
     };
     if (C.nome < 0 || C.stipendio < 0) continue;
     const dipendenti: NettoDipendente[] = [];
+    const senzaImporto: { nome: string; appalto?: string }[] = [];
     for (const r of f.matrix.slice(headerIdx + 1)) {
       const nome = String(r?.[C.nome] ?? "").trim();
       if (!nome || /^totale/i.test(nome)) continue;
@@ -590,13 +621,29 @@ export function parseStipendiDr(
       const anticipo = C.anticipo >= 0 ? numCell(r[C.anticipo]) : 0;
       const addebito = C.addebito >= 0 ? numCell(r[C.addebito]) : 0;
       const saldoFile = C.saldo >= 0 ? numCell(r[C.saldo]) : 0;
+      const tfr = C.tfr >= 0 ? Math.round(numCell(r[C.tfr]) * 100) / 100 : 0;
+      // Saldo a zero nel foglio: se è lo zero della formula col TFR dentro
+      // (anticipo che copre stipendio e TFR) resta zero, tutto versato
+      // (1.129.0). Altrimenti si ricalcola come sempre, senza il TFR.
+      const coperto = tfr > 0.004 && Math.abs(stipendio + tfr - anticipo - addebito) < 0.005;
       const saldo =
         Math.abs(saldoFile) > 0.004
           ? saldoFile
-          : Math.round((stipendio - anticipo - addebito) * 100) / 100;
-      const tfr = C.tfr >= 0 ? Math.round(numCell(r[C.tfr]) * 100) / 100 : 0;
+          : coperto
+            ? 0
+            : Math.round((stipendio - anticipo - addebito) * 100) / 100;
       // Chi ha solo il TFR (cessato, niente stipendio) resta nell'elenco.
-      if (Math.abs(stipendio) < 0.004 && Math.abs(saldo) < 0.004 && Math.abs(tfr) < 0.004) continue;
+      if (Math.abs(stipendio) < 0.004 && Math.abs(saldo) < 0.004 && Math.abs(tfr) < 0.004) {
+        // Cella dello stipendio VUOTA = riga non ancora compilata; uno zero
+        // scritto vuol dire che questo mese la persona non prende niente.
+        const cella = r[C.stipendio];
+        if (cella == null || String(cella).trim() === "")
+          senzaImporto.push({
+            nome,
+            appalto: C.appalto >= 0 ? String(r[C.appalto] ?? "").trim() || undefined : undefined,
+          });
+        continue;
+      }
       dipendenti.push({
         nome,
         appalto: C.appalto >= 0 ? String(r[C.appalto] ?? "").trim() || undefined : undefined,
@@ -619,6 +666,7 @@ export function parseStipendiDr(
       ...(dipendenti.some((d) => d.tfr)
         ? { totaleTfr: r2(dipendenti.reduce((a, d) => a + (d.tfr ?? 0), 0)) }
         : {}),
+      ...(senzaImporto.length ? { senzaImporto } : {}),
     });
   }
   if (out.length === 0) return null;

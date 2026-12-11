@@ -23,6 +23,8 @@ import {
   parseCostiFile,
   parseMappatura,
   parseStipendiDr,
+  tfrDaVersare,
+  tfrNelSaldo,
   totaleMese,
   type AnagraficaDipendente,
   type CampoModificabile,
@@ -383,7 +385,9 @@ export function StipendiTab() {
     // Chi ha SOLO il TFR (cessato, niente stipendio) non è un netto "da
     // chiarire": sta nel riquadro del TFR.
     const soloTfr = (d: (typeof liberi)[number]) =>
-      (d.tfr ?? 0) > 0.005 && Math.abs(d.stipendio) < 0.005 && Math.abs(d.saldo) < 0.005;
+      (d.tfr ?? 0) > 0.005 &&
+      Math.abs(d.stipendio) < 0.005 &&
+      (Math.abs(d.saldo) < 0.005 || tfrNelSaldo(d));
     return {
       nettiSenzaCosto: liberi.filter((d) => !isFinanziaria(d.nome) && !soloTfr(d)),
       nettiFinanziarie: liberi.filter((d) => isFinanziaria(d.nome)),
@@ -1368,7 +1372,10 @@ export function StipendiTab() {
               </p>
               {(nettoMese?.totaleTfr ?? 0) > 0.005 && (
                 <p className="mt-0.5 text-xs font-medium text-foreground">
-                  + {t("stip.tfrTitolo")} {eur(nettoMese?.totaleTfr ?? 0)} €
+                  {nettoMese?.dipendenti.some((d) => (d.tfr ?? 0) > 0.005 && !tfrNelSaldo(d))
+                    ? "+"
+                    : t("stip.tfrDiCui")}{" "}
+                  {t("stip.tfrTitolo")} {eur(nettoMese?.totaleTfr ?? 0)} €
                 </p>
               )}
             </div>
@@ -1618,10 +1625,13 @@ export function StipendiTab() {
                   {eur(nettiTfr.reduce((a, d) => a + (d.tfr ?? 0), 0))}
                 </span>
                 <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  {t("stip.tfrPagati")} {nettiTfr.filter((d) => tfrPagato(d.nome)).length}/
+                  {t("stip.tfrPagati")}{" "}
+                  {nettiTfr.filter((d) => tfrPagato(d.nome) || tfrDaVersare(d) < 0.005).length}/
                   {nettiTfr.length} · {t("stip.tfrResta")}{" "}
                   <span className="font-semibold tabular-nums text-foreground">
-                    {eur(nettiTfr.reduce((a, d) => a + (tfrPagato(d.nome) ? 0 : (d.tfr ?? 0)), 0))}
+                    {eur(
+                      nettiTfr.reduce((a, d) => a + (tfrPagato(d.nome) ? 0 : tfrDaVersare(d)), 0),
+                    )}
                   </span>
                 </span>
               </p>

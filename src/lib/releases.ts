@@ -47,6 +47,20 @@ export const RELEASES: readonly Release[] = [
         audience: "direzione",
       },
       {
+        title: "Stipendi: il foglio del mese compilato a metà non svuota più la Cassa",
+        description:
+          "Il foglio del mese di Stipendi Dr si compila un po' alla volta. Letto a metà, la Cassa proprietà contava solo le righe già scritte e perdeva gli altri stipendi. Ora, finché in un appalto le righe senza importo sono più di quelle compilate, per quelle persone resta la stima, su una riga a parte con scritto \"senza importo nel foglio\". Quando l'appalto è compilato la stima sparisce da sola. Lo zero scritto vuol dire che quel mese la persona non prende niente, e non viene stimata.",
+        tag: "fix",
+        audience: "direzione",
+      },
+      {
+        title: "Stipendi: il TFR non si conta due volte",
+        description:
+          'Nel foglio di Stipendi Dr il saldo ora comprende già il TFR. La Cassa proprietà sommava anche la colonna TFR e lo contava due volte: sul foglio di novembre erano 6.292,43 in più. Ora il portale lo capisce riga per riga: la riga del TFR prende la sua parte del saldo e la riga degli stipendi il resto. Nella scheda Stipendi il riquadro del mese scrive "di cui TFR da liquidare" quando è dentro al saldo.',
+        tag: "fix",
+        audience: "direzione",
+      },
+      {
         title: "Stipendi: MS Express chiuso con ottobre",
         description:
           "Da novembre 2026 la stima degli stipendi nella Cassa proprietà non conta più l'appalto MS Express.",

@@ -47,7 +47,13 @@ import {
 } from "./flussi-logic";
 import type { ScadenzaFiscale } from "./fiscale-logic";
 import { agganciaPagamenti, incassiInBanca, type IncassoInBanca } from "./pagamenti-banca";
-import { chiaveNome, pagatiDelMese, type StipendiDb } from "./stipendi-logic";
+import {
+  chiaveNome,
+  pagatiDelMese,
+  tfrDaVersare,
+  tfrNelSaldo,
+  type StipendiDb,
+} from "./stipendi-logic";
 
 /** Colonne delle uscite: da pagare ora, primi giorni del mese dopo, standby,
  *  standby prolungato ("Standby 2", Simone 02/11/2026: parcheggiate a lungo,
@@ -508,6 +514,9 @@ export interface StipendiCassaRiga {
   /** TFR da liquidare (colonna TFR di "Stipendi Dr"): riga a parte, in più
    *  rispetto al saldo dello stipendio. */
   tfr?: boolean;
+  /** Stima per chi nel foglio del mese non ha ancora l'importo (appalto
+   *  compilato a metà): riga a parte, accanto a quella vera dell'appalto. */
+  inAttesa?: boolean;
 }
 
 /** Appalti chiusi (Simone 20/10/2026): ultimo mese di competenza con
@@ -535,6 +544,65 @@ export function appaltoChiuso(
   return false;
 }
 
+/** IL FOGLIO DEL MESE A METÀ (1.129.0, Simone 11/12/2026: "aggiungi la
+ *  protezione"). Il foglio dell'ultimo mese si compila un po' alla volta,
+ *  appalto per appalto: letto a metà, la Cassa prendeva per buone solo le
+ *  righe compilate e perdeva tutto il resto. Caso vero dell'11/12/2026: il
+ *  foglio di novembre con 4 righe compilate su 94 avrebbe portato gli
+ *  stipendi di novembre da 74.521,74 a 7.600,00 e la stima di dicembre a
+ *  8.234,50. Qui escono le persone dell'ULTIMO mese caricato che vanno ancora
+ *  stimate: cella dello stipendio vuota, pagate il mese prima, appalto non
+ *  chiuso, e solo negli appalti dove le righe vuote sono PIÙ di quelle
+ *  compilate. Sui fogli completi qualche riga resta vuota ogni mese (chi quel
+ *  mese non prende niente: fino a 6 su 110 tra giugno e ottobre 2026) e non
+ *  deve gonfiare le uscite. La stima è quella di sempre, per persona: la
+ *  media dei suoi ultimi due netti. */
+export function stipendiInAttesa(
+  db: StipendiDb,
+  chiusure: Record<string, string> = {},
+): { mese: string; persone: { chiave: string; appalto: string; stima: number }[] } | null {
+  const netti = db.netti ?? [];
+  const ultimo = netti
+    .map((n) => n.mese)
+    .sort()
+    .pop();
+  const foglio = ultimo ? netti.find((n) => n.mese === ultimo) : undefined;
+  if (!ultimo || !foglio?.senzaImporto?.length) return null;
+  const nettiDi = (mese: string) =>
+    new Map(
+      (netti.find((n) => n.mese === mese)?.dipendenti ?? []).map((d) => [
+        chiaveNome(d.nome),
+        Number(d.stipendio) || 0,
+      ]),
+    );
+  const m1 = nettiDi(mesePrima(ultimo));
+  const m2 = nettiDi(mesePrima(mesePrima(ultimo)));
+  const appaltoDi = (a?: string) => (a ?? "").trim() || "Altri";
+  const compilate = new Map<string, number>();
+  const gia = new Set<string>();
+  for (const d of foglio.dipendenti) {
+    gia.add(chiaveNome(d.nome));
+    if ((Number(d.stipendio) || 0) > 0.005)
+      compilate.set(appaltoDi(d.appalto), (compilate.get(appaltoDi(d.appalto)) ?? 0) + 1);
+  }
+  const vuote = new Map<string, { chiave: string; appalto: string; stima: number }[]>();
+  for (const r of foglio.senzaImporto) {
+    const chiave = chiaveNome(r.nome);
+    const appalto = appaltoDi(r.appalto);
+    const prima = m1.get(chiave) ?? 0;
+    if (gia.has(chiave) || prima <= 0.005 || appaltoChiuso(appalto, ultimo, chiusure)) continue;
+    gia.add(chiave);
+    const due = m2.get(chiave) ?? 0;
+    const l = vuote.get(appalto) ?? [];
+    l.push({ chiave, appalto, stima: due > 0.005 ? (prima + due) / 2 : prima });
+    vuote.set(appalto, l);
+  }
+  const persone = [...vuote.entries()]
+    .filter(([appalto, l]) => l.length > (compilate.get(appalto) ?? 0))
+    .flatMap(([, l]) => l);
+  return persone.length ? { mese: ultimo, persone } : null;
+}
+
 /** Stipendi ancora da pagare, per appalto e mese: dal file "Stipendi Dr"
  *  (netti), tolte le spunte Pagato della tab Stipendi. Mese di pagamento =
  *  mese dopo la competenza; entrano i mesi con pagamento fino a `fino`
@@ -560,23 +628,29 @@ export function stipendiDaPagare(
     // Le spunte seguono l'abbinamento dei nomi della scheda Stipendi (1.127.2).
     const pagati = pagatiDelMese(db, n.mese);
     const perAppalto = new Map<string, { importo: number; dipendenti: number }>();
-    // TFR DA LIQUIDARE (1.127.0, Simone 30/11/2026): la colonna TFR del foglio
-    // è in più rispetto al saldo. Una riga a parte per appalto, con le stesse
-    // spunte Pagato degli stipendi. Caso vero: ottobre 2026, 5.167,33 per 18
-    // persone di Posta Doc che il portale non vedeva.
+    // TFR DA LIQUIDARE (1.127.0, Simone 30/11/2026): la colonna TFR del
+    // foglio. Una riga a parte per appalto, con le stesse spunte Pagato degli
+    // stipendi. Caso vero: ottobre 2026, 5.167,33 per 18 persone di Posta Doc
+    // che il portale non vedeva.
     const tfrPerAppalto = new Map<string, { importo: number; dipendenti: number }>();
     for (const d of n.dipendenti) {
       if (pagati.has(chiaveNome(d.nome))) continue;
       const k = (d.appalto ?? "").trim() || "Altri";
-      if ((d.tfr ?? 0) > 0.005) {
+      // Il saldo può comprendere già il TFR (1.129.0, vedi tfrNelSaldo):
+      // allora il TFR ancora da versare è la parte del saldo che lo copre e
+      // lo stipendio è il resto. Altrimenti il TFR è in più, come prima.
+      const saldo = Math.max(0, d.saldo);
+      const quotaTfr = tfrDaVersare(d);
+      const quotaStip = tfrNelSaldo(d) ? r2(saldo - quotaTfr) : saldo;
+      if (quotaTfr > 0.005) {
         const t = tfrPerAppalto.get(k) ?? { importo: 0, dipendenti: 0 };
-        t.importo = r2(t.importo + (d.tfr ?? 0));
+        t.importo = r2(t.importo + quotaTfr);
         t.dipendenti++;
         tfrPerAppalto.set(k, t);
       }
-      if (!(d.saldo > 0.005)) continue;
+      if (!(quotaStip > 0.005)) continue;
       const a = perAppalto.get(k) ?? { importo: 0, dipendenti: 0 };
-      a.importo = r2(a.importo + d.saldo);
+      a.importo = r2(a.importo + quotaStip);
       a.dipendenti++;
       perAppalto.set(k, a);
     }
@@ -617,8 +691,39 @@ export function stipendiDaPagare(
     const prec = new Map(
       (precNetti?.dipendenti ?? []).map((d) => [chiaveNome(d.nome), Number(d.stipendio) || 0]),
     );
+    // Foglio dell'ultimo mese a metà (1.129.0): chi non ha ancora l'importo
+    // resta stimato, su una riga a parte accanto a quella vera dell'appalto,
+    // con le stesse finestre delle righe vere. E pesa anche nei mesi dopo.
+    const attesa = stipendiInAttesa(db, chiusure);
+    const pagUltimo = meseDopo(ultimo);
+    if (attesa && pagUltimo <= fino && pagUltimo >= mesePrima(meseCorrente)) {
+      const perAppalto = new Map<string, { tot: number; dip: number }>();
+      for (const p of attesa.persone) {
+        const a = perAppalto.get(p.appalto) ?? { tot: 0, dip: 0 };
+        a.tot += p.stima;
+        a.dip++;
+        perAppalto.set(p.appalto, a);
+      }
+      for (const [appalto, a] of perAppalto)
+        out.push({
+          appalto,
+          meseCompetenza: ultimo,
+          mesePagamento: pagUltimo,
+          importo: r2(a.tot),
+          dipendenti: a.dip,
+          stima: true,
+          inAttesa: true,
+        });
+    }
     for (let mese = meseDopo(ultimo); meseDopo(mese) <= fino; mese = meseDopo(mese)) {
       const perAppalto = new Map<string, { tot: number; dip: number }>();
+      for (const p of attesa?.persone ?? []) {
+        if (appaltoChiuso(p.appalto, mese, chiusure)) continue;
+        const a = perAppalto.get(p.appalto) ?? { tot: 0, dip: 0 };
+        a.tot += p.stima;
+        a.dip++;
+        perAppalto.set(p.appalto, a);
+      }
       for (const d of ultimoNetti?.dipendenti ?? []) {
         const k = (d.appalto ?? "").trim() || "Altri";
         if (appaltoChiuso(k, mese, chiusure)) continue;
@@ -1374,10 +1479,12 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
   // Stipendi: netti non pagati per appalto, il 10 del mese di pagamento.
   for (const s of input.stipendi) {
     grezze.push({
-      chiave: `${s.tfr ? "tfr" : "stip"}|${s.meseCompetenza}|${s.appalto}`,
+      // "stipa" = stima per chi nel foglio del mese non ha ancora l'importo:
+      // chiave sua, perché lo stesso appalto può avere anche la riga vera.
+      chiave: `${s.tfr ? "tfr" : s.inAttesa ? "stipa" : "stip"}|${s.meseCompetenza}|${s.appalto}`,
       tipo: "stipendi",
       controparte: `${s.tfr ? "TFR" : "Stipendi"} ${s.appalto}`,
-      descrizione: `${s.stima ? "stima · " : ""}${etichettaMeseCassa(s.meseCompetenza)} · ${s.dipendenti} dip.`,
+      descrizione: `${s.stima ? "stima · " : ""}${etichettaMeseCassa(s.meseCompetenza)} · ${s.dipendenti} dip.${s.inAttesa ? " senza importo nel foglio" : ""}`,
       importo: s.importo,
       scadenza: `${s.mesePagamento}-10`,
       certa: true,
