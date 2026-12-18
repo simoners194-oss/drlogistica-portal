@@ -36,6 +36,7 @@ import {
   Banknote,
   Landmark,
   Building2,
+  Smartphone,
 } from "lucide-react";
 import { FattureTab } from "@/components/FattureTab";
 import { FornitoriFlussoTab } from "@/components/FornitoriFlussoTab";
@@ -50,6 +51,7 @@ import { EstrattoContoTab } from "@/components/EstrattoContoTab";
 import { FlussiCassaTab } from "@/components/FlussiCassaTab";
 import { ArubaAlertTab } from "@/components/ArubaAlertTab";
 import { CostiAppaltiTab } from "@/components/CostiAppaltiTab";
+import { UtenzeTab } from "@/components/UtenzeTab";
 import { StipendiTab } from "@/components/StipendiTab";
 import { DistintaMovimenti } from "@/components/DistintaMovimenti";
 import { movimentiAbbinati } from "@/lib/distinte-aggancio";
@@ -281,6 +283,7 @@ type Tab =
   | "anomalie"
   | "aruba"
   | "costi"
+  | "utenze"
   | "storico"
   | "regole";
 
@@ -3060,6 +3063,7 @@ function FinanzaPage() {
           {tabBtn("flussi", <Banknote className="h-4 w-4" />, t("fin.tabFlussi"))}
           {tabBtn("fornitori", <Building2 className="h-4 w-4" />, t("fin.tabFornitori"))}
           {tabBtn("costi", <Calculator className="h-4 w-4" />, t("fin.tabCosti"))}
+          {tabBtn("utenze", <Smartphone className="h-4 w-4" />, t("fin.tabUtenze"))}
           {tabBtn("stipendi", <Users className="h-4 w-4" />, t("fin.tabStipendi"))}
           {tabBtn("fiscale", <Landmark className="h-4 w-4" />, t("fin.tabFiscale"))}
           {tabBtn("pivot", <TrendingUp className="h-4 w-4" />, t("fin.tabPivot"))}
@@ -3105,6 +3109,9 @@ function FinanzaPage() {
 
       {/* --- Costi appalti: il file settimanale dei costi (Simone 13/11/2026) -- */}
       {tab === "costi" && <CostiAppaltiTab />}
+
+      {/* --- Utenze telefoniche: i numeri, chi li usa, quanto costano (Simone 18/12/2026) */}
+      {tab === "utenze" && <UtenzeTab />}
 
       {/* --- Stipendi (file paghe COSTI mese, richiesta Simone 14/09) --------- */}
       {tab === "stipendi" && <StipendiTab />}

@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.130.0",
+    date: "2026-12-18",
+    entries: [
+      {
+        title: "Finanze: la scheda Utenze telefoniche",
+        description:
+          "In Finanze, accanto a Costi appalti, c'è la scheda Utenze telefoniche: il foglio Excel dei numeri dell'azienda portato sul portale. Una riga per numero, con chi lo usa, le due voci di costo, l'IVA, il totale, le note e la rata. L'elenco si carica con \"Incolla da Excel\": si copia la tabella dal foglio, si incolla, si vede subito cosa è stato letto e si conferma. Quattro blocchi con le stesse colonne: linee attive, numeri non attivi che pagano solo la rata di attivazione, telefoni a rate, linea fissa. In alto il totale del mese e quante linee attive sono ancora da identificare; le rate arrivate all'ultima sono in verde. Dal portale si correggono solo il nome di chi usa il numero e le note.",
+        tag: "feature",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.129.1",
     date: "2026-12-11",
     entries: [

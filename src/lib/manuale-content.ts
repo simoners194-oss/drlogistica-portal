@@ -29,6 +29,7 @@ export const SEZIONI_MANUALE = [
   "Flussi di cassa",
   "Fornitori",
   "Costi appalti",
+  "Utenze telefoniche",
   "Stipendi",
   "Fiscale",
   "Storico estratti",
@@ -756,6 +757,34 @@ LEGGERE LA PAGINA. In alto i quattro numeri della settimana: ricavi, costi, MOL 
 ANDAMENTO. Dalla seconda settimana caricata compare in fondo la tabella dell'andamento: una riga per settimana con ricavi, costi, MOL 1, margine e la barra dei costi dentro i ricavi (la parte chiara è il margine; rossa se si perde). Segue i clienti accesi; un clic sulla settimana la apre.`,
     chiavi:
       "costi appalti file settimanale wk settimana ricavi costi mol margine cliente appalto fornitore fuel stipendi noleggi pedaggi addebiti carica excel andamento",
+  },
+
+  // --- Utenze telefoniche ----------------------------------------------------------
+  {
+    id: "ute-pagina",
+    sezione: "Utenze telefoniche",
+    titolo: "Utenze telefoniche: i numeri dell'azienda, chi li usa e quanto costano",
+    testo: `Dalla 1.130.0 (Simone 18/12/2026: "mi prepari una pagina con le utenze telefoniche", da mettere sul portale) in Finanze, accanto a Costi appalti, c'è la scheda "Utenze telefoniche". È il foglio Excel dell'ufficio portato sul portale: una riga per numero, con chi lo usa, le due voci di costo, l'IVA, il totale, le note e la rata. La vedono l'amministratore e la direzione.
+
+COME SI CARICA. Non c'è niente da scrivere a mano. In Excel si seleziona la tabella con la riga dei titoli (Attive, Numero utenza, Utente, Voce, Importo, Voce 2, Importo, IVA, Totale, Note, Note 2, Rata), si copia, e sul portale si preme "Incolla da Excel" e si incolla nel riquadro. Sotto compare subito cosa è stato letto: quante linee attive, quanti numeri non attivi, i telefoni a rate, la linea fissa e il totale. Niente viene salvato finché non si preme "Carica l'elenco". Nel campo "A cosa si riferisce" si scrive il periodo, per esempio "Fatture di dicembre 2026": resta scritto in alto accanto al titolo. Se manca la riga dei titoli il portale usa l'ordine delle colonne del foglio dell'ufficio e lo dice. La riga dei totali in fondo al foglio non diventa un'utenza: il portale ne tiene solo il totale, per confronto.
+
+I QUATTRO BLOCCHI. Linee attive: i numeri di cellulare che nel foglio hanno il contatore nella prima colonna, cioè quelli che pagano il canone. Numeri non attivi: i cellulari senza contatore, che pagano solo la rata del contributo di attivazione. Telefoni a rate: la riga che al posto del numero ha la descrizione del telefono. Linea fissa: i numeri che non cominciano per 3. Le colonne sono le stesse in tutti i blocchi e ogni blocco ha il suo totale.
+
+COSA SI LEGGE IN ALTO. Il totale del mese IVA compresa, con accanto il senza IVA. Poi quattro riquadri: le linee attive, con quante hanno un nome e quante sono da identificare (il riquadro diventa giallo se ce ne sono); i numeri non attivi, con quanti sono arrivati all'ultima rata; i telefoni a rate; la linea fissa. In fondo la fascia dei totali: le due voci, il senza IVA, l'IVA e il totale.
+
+DA IDENTIFICARE. Un cellulare senza nome (nel foglio "???" o la cella vuota) ha l'etichetta "da identificare"; sulle linee attive la riga è gialla, perché è una linea che si paga senza sapere di chi è. Un clic sull'etichetta, o sulla matita in fondo alla riga, apre la finestra dove si scrivono il nome e le due note. Sono le uniche cose che si cambiano dal portale: numeri, importi e rate arrivano solo dal foglio incollato.
+
+L'ULTIMA RATA. Una rata scritta "24 di 24" è in verde: è l'ultima, dal mese dopo quella voce non dovrebbe più esserci in fattura. È il punto da controllare sulla fattura successiva.
+
+INCOLLARE DI NUOVO. Ogni mese si incolla il foglio aggiornato: l'elenco nuovo prende il posto del vecchio. Dove nel foglio il nome o una nota sono vuoti resta quello scritto sul portale: un numero identificato qui non torna "da identificare" solo perché il foglio non è stato aggiornato. Dove il foglio ha qualcosa di scritto vale il foglio. Un numero che nel foglio non c'è più esce dall'elenco. Un numero ripetuto due volte nel foglio viene preso una volta sola, e il portale lo segnala prima di caricare.
+
+IL TOTALE E I CENTESIMI. Il totale della pagina è la somma delle righe così come sono scritte, al centesimo. Il foglio Excel somma invece l'IVA con tutti i decimali, quindi il suo totale può differire di qualche centesimo: quando succede, sotto la fascia dei totali c'è scritto il totale del foglio e di quanto differisce. Non è un errore di nessuno dei due.
+
+COSA NON FA. Non legge le fatture del gestore: dice quello che c'è nel foglio, non controlla che la fattura dica lo stesso. Non sa a quale ufficio appartiene un numero, se non è scritto nelle note. Non tiene lo storico dei mesi passati: c'è sempre e solo l'ultimo elenco incollato, con scritto in fondo chi l'ha incollato e quando. Esporta CSV e Stampa portano fuori quello che si vede.
+
+DOVE STANNO I DATI. Numeri e nomi stanno in un file dell'archivio del sito (FinanzaData/utenze.json), insieme agli altri di Finanze. Nel codice del portale non c'è nessun numero.`,
+    chiavi:
+      "utenze telefoniche telefoni telefonini cellulari numeri sim tim linea fissa canone contributo attivazione rata 24 di 24 da identificare chi usa incolla da excel foglio guardian apparati telefoni a rate non attivi",
   },
 
   // --- Stipendi --------------------------------------------------------------------
