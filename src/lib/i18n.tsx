@@ -1524,7 +1524,7 @@ const en = {
   "fin.tabUtenze": "Phone lines",
   "ut.titolo": "Phone lines",
   "ut.desc":
-    "The company phone numbers, one per row: who uses it, what it costs each month and which instalment it is at. The list is loaded by pasting the table copied from Excel. The name and the notes are corrected here, with the pencil.",
+    "The company phone numbers, one per row: who uses it, what it costs each month and which instalment it is at. The list is loaded by pasting the table copied from Excel. The site is chosen from the drop-down on the row. The name and the notes are corrected with the pencil.",
   "ut.incolla": "Paste from Excel",
   "ut.vuotoTitolo": "No phone lines loaded",
   "ut.vuotoTesto": "Copy the phone lines table from Excel, with its header row, and paste it here.",
@@ -1548,6 +1548,8 @@ const en = {
   "ut.colNumero": "Number",
   "ut.colDescrizione": "Description",
   "ut.colUtente": "User",
+  "ut.colSede": "Site",
+  "ut.sedePh": "site",
   "ut.colVoce": "Item",
   "ut.colImporto": "Amount",
   "ut.colVoce2": "Item 2",
@@ -1584,7 +1586,7 @@ const en = {
   "ut.in.periodo": "What it refers to",
   "ut.in.periodoPh": "e.g. December 2026 invoices",
   "ut.in.sostituisce":
-    "The current list is replaced by this one. Where the sheet has an empty name or note, what was written on the portal stays.",
+    "The current list is replaced by this one. Where the sheet has an empty name, site or note, what was written on the portal stays.",
   "ut.in.conferma": "Load the list",
   "fin.tabFatturazione": "Activities to invoice",
   "af.titolo": "Activities to invoice",
@@ -4124,7 +4126,7 @@ const it: Record<DictKey, string> = {
   "fin.tabUtenze": "Utenze telefoniche",
   "ut.titolo": "Utenze telefoniche",
   "ut.desc":
-    "I numeri di telefono dell'azienda, uno per riga: chi lo usa, quanto costa al mese e a che rata è. L'elenco si carica incollando la tabella copiata da Excel. Il nome e le note si correggono da qui, con la matita.",
+    "I numeri di telefono dell'azienda, uno per riga: chi lo usa, quanto costa al mese e a che rata è. L'elenco si carica incollando la tabella copiata da Excel. La sede si sceglie dalla tendina sulla riga. Il nome e le note si correggono con la matita.",
   "ut.incolla": "Incolla da Excel",
   "ut.vuotoTitolo": "Nessuna utenza caricata",
   "ut.vuotoTesto":
@@ -4149,6 +4151,8 @@ const it: Record<DictKey, string> = {
   "ut.colNumero": "Numero utenza",
   "ut.colDescrizione": "Descrizione",
   "ut.colUtente": "Utente",
+  "ut.colSede": "Sede",
+  "ut.sedePh": "sede",
   "ut.colVoce": "Voce",
   "ut.colImporto": "Importo",
   "ut.colVoce2": "Voce 2",
@@ -4186,7 +4190,7 @@ const it: Record<DictKey, string> = {
   "ut.in.periodo": "A cosa si riferisce",
   "ut.in.periodoPh": "es. Fatture di dicembre 2026",
   "ut.in.sostituisce":
-    "L'elenco di adesso viene sostituito da questo. Dove nel foglio il nome o una nota sono vuoti resta quello scritto sul portale.",
+    "L'elenco di adesso viene sostituito da questo. Dove nel foglio il nome, la sede o una nota sono vuoti resta quello scritto sul portale.",
   "ut.in.conferma": "Carica l'elenco",
   "fin.tabFatturazione": "Attività in fatturazione",
   "af.titolo": "Attività in fatturazione",

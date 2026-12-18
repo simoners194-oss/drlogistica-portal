@@ -11,10 +11,13 @@ import { toast } from "sonner";
 import { ClipboardPaste, Loader2, Pencil, Smartphone, TriangleAlert } from "lucide-react";
 import { useLang } from "@/lib/i18n";
 import { EsportaStampa } from "@/components/EsportaStampa";
+import { SelectVocab } from "@/components/SchedaFornitore";
 import {
   MAX_NOTA,
   MAX_PERIODO,
+  MAX_SEDE,
   MAX_UTENTE,
+  SEDI_UTENZE,
   emptyUtenzeDb,
   leggiIncolla,
   numeroLeggibile,
@@ -106,20 +109,23 @@ function Finestra({
   );
 }
 
-/** Chi usa il numero e le due note: le uniche cose che si scrivono da qui. */
+/** Chi usa il numero, la sede e le due note: le uniche cose che si scrivono da qui. */
 function RigaFinestra({
   riga,
+  sedi,
   salvando,
   onSalva,
   onChiudi,
 }: {
   riga: RigaUtenza;
+  sedi: readonly string[];
   salvando: boolean;
-  onSalva: (utente: string, nota: string, nota2: string) => void;
+  onSalva: (utente: string, sede: string, nota: string, nota2: string) => void;
   onChiudi: () => void;
 }) {
   const { t } = useLang();
   const [utente, setUtente] = useState(riga.utente);
+  const [sede, setSede] = useState(riga.sede);
   const [nota, setNota] = useState(riga.nota);
   const [nota2, setNota2] = useState(riga.nota2);
   const etichetta = "mb-1 block text-[11px] font-semibold uppercase text-muted-foreground";
@@ -129,7 +135,7 @@ function RigaFinestra({
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          onSalva(utente, nota, nota2);
+          onSalva(utente, sede.trim(), nota, nota2);
         }}
       >
         {riga.tipo !== "apparati" && (
@@ -144,6 +150,19 @@ function RigaFinestra({
               className={campo}
             />
           </label>
+        )}
+        {riga.tipo !== "apparati" && (
+          <div>
+            <span className={etichetta}>{t("ut.colSede")}</span>
+            <SelectVocab
+              value={sede}
+              opzioni={sedi}
+              placeholder={t("ut.sedePh")}
+              onSelect={setSede}
+              onTesto={(v) => setSede(v.slice(0, MAX_SEDE))}
+              className={campo}
+            />
+          </div>
         )}
         <label className="block">
           <span className={etichetta}>{t("ut.colNote")}</span>
@@ -315,6 +334,8 @@ export function UtenzeTab() {
   const [incolla, setIncolla] = useState(false);
   const [inModifica, setInModifica] = useState<RigaUtenza | null>(null);
   const [salvando, setSalvando] = useState(false);
+  // La sede che si sta scrivendo a mano in una riga, prima di salvarla.
+  const [sedeBozze, setSedeBozze] = useState<Record<string, string>>({});
 
   useEffect(() => {
     spUtenzeGet()
@@ -327,6 +348,15 @@ export function UtenzeTab() {
 
   const righe = useMemo(() => db?.righe ?? [], [db]);
   const tot = useMemo(() => totaliUtenze(righe), [righe]);
+  // Tendina delle sedi: le due dell'ufficio piu quelle gia scritte nell'elenco.
+  const sedi = useMemo(() => {
+    const viste = new Map<string, string>();
+    for (const v of [...SEDI_UTENZE, ...righe.map((r) => r.sede)]) {
+      const x = (v ?? "").trim();
+      if (x && !viste.has(x.toLowerCase())) viste.set(x.toLowerCase(), x);
+    }
+    return [...viste.values()];
+  }, [righe]);
 
   const manda = async (mod: ModificaUtenze, fatto: string): Promise<boolean> => {
     setSalvando(true);
@@ -344,10 +374,22 @@ export function UtenzeTab() {
     }
   };
 
+  const togliBozza = (id: string) =>
+    setSedeBozze((b) => {
+      const { [id]: _via, ...resto } = b;
+      return resto;
+    });
+  const salvaSede = async (r: RigaUtenza, valore: string) => {
+    const sede = valore.trim().slice(0, MAX_SEDE);
+    if (sede !== r.sede) await manda({ tipo: "sede", id: r.id, sede }, t("ut.salvato"));
+    togliBozza(r.id);
+  };
+
   const testataCsv = [
     t("ut.csvBlocco"),
     t("ut.colNumero"),
     t("ut.colUtente"),
+    t("ut.colSede"),
     t("ut.colVoce"),
     t("ut.colImporto"),
     t("ut.colVoce2"),
@@ -367,6 +409,7 @@ export function UtenzeTab() {
           t(b.titolo),
           r.numero,
           r.utente || (r.tipo === "apparati" || r.tipo === "fisso" ? "" : t("ut.daIdentificare")),
+          r.sede,
           r.voce,
           cifra(r.importo),
           r.voce2,
@@ -539,18 +582,19 @@ export function UtenzeTab() {
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] table-fixed text-[13px]">
+              <table className="w-full min-w-[1160px] table-fixed text-[13px]">
                 <colgroup>
                   <col className="w-[3%]" />
+                  <col className="w-[9%]" />
                   <col className="w-[10%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[7%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[5%]" />
                   <col className="w-[6%]" />
-                  <col className="w-[14%]" />
+                  <col className="w-[11%]" />
                   <col className="w-[6%]" />
                   <col className="w-[5%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[7%]" />
+                  <col className="w-[6%]" />
+                  <col className="w-[6%]" />
                   <col />
                   <col className="w-10" />
                 </colgroup>
@@ -561,6 +605,7 @@ export function UtenzeTab() {
                       {b.tipo === "apparati" ? t("ut.colDescrizione") : t("ut.colNumero")}
                     </th>
                     {b.tipo !== "apparati" && <th className={th}>{t("ut.colUtente")}</th>}
+                    <th className={th}>{b.tipo !== "apparati" && t("ut.colSede")}</th>
                     <th className={th}>{t("ut.colVoce")}</th>
                     <th className={thN}>{t("ut.colImporto")}</th>
                     <th className={th}>{t("ut.colVoce2")}</th>
@@ -608,6 +653,26 @@ export function UtenzeTab() {
                             )}
                           </td>
                         )}
+                        <td className={td}>
+                          {r.tipo !== "apparati" && (
+                            <>
+                              <span className="no-print">
+                                <SelectVocab
+                                  value={sedeBozze[r.id] ?? r.sede}
+                                  opzioni={sedi}
+                                  placeholder={t("ut.sedePh")}
+                                  disabled={salvando}
+                                  onSelect={(v) => void salvaSede(r, v)}
+                                  onTesto={(v) =>
+                                    setSedeBozze((b) => ({ ...b, [r.id]: v.slice(0, MAX_SEDE) }))
+                                  }
+                                  onBlur={() => void salvaSede(r, sedeBozze[r.id] ?? r.sede)}
+                                />
+                              </span>
+                              <span className="print-only hidden">{r.sede}</span>
+                            </>
+                          )}
+                        </td>
                         <td className={`${td} text-muted-foreground`}>{r.voce}</td>
                         <td className={tdN}>{r.voce || r.importo ? fmt(r.importo) : ""}</td>
                         <td className={`${td} text-muted-foreground`}>{r.voce2}</td>
@@ -662,7 +727,7 @@ export function UtenzeTab() {
                   <tfoot>
                     <tr className="border-t border-border bg-muted/40 font-semibold text-foreground">
                       <td className={td} />
-                      <td className={`${td} text-[11px] uppercase tracking-wide`} colSpan={3}>
+                      <td className={`${td} text-[11px] uppercase tracking-wide`} colSpan={4}>
                         {t("ut.totaleBlocco")} · {lista.length}
                       </td>
                       <td className={tdN}>{tb.importo ? fmt(tb.importo) : ""}</td>
@@ -753,11 +818,12 @@ export function UtenzeTab() {
       {inModifica && (
         <RigaFinestra
           riga={inModifica}
+          sedi={sedi}
           salvando={salvando}
           onChiudi={() => setInModifica(null)}
-          onSalva={async (utente, nota, nota2) => {
+          onSalva={async (utente, sede, nota, nota2) => {
             const ok = await manda(
-              { tipo: "riga", id: inModifica.id, utente, nota, nota2 },
+              { tipo: "riga", id: inModifica.id, utente, sede, nota, nota2 },
               t("ut.salvato"),
             );
             if (ok) setInModifica(null);

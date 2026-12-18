@@ -10,6 +10,7 @@ import {
   MAX_NOTA,
   MAX_PERIODO,
   MAX_RIGHE,
+  MAX_SEDE,
   MAX_UTENTE,
   pulisciRiga,
   type ModificaUtenze,
@@ -35,6 +36,11 @@ function valida(input: unknown): ModificaUtenze {
   const o = (input ?? {}) as Record<string, unknown>;
   const tipo = String(o.tipo ?? "");
   if (tipo === "periodo") return { tipo, periodo: testo(o.periodo, MAX_PERIODO) };
+  if (tipo === "sede") {
+    const id = testo(o.id, 140);
+    if (!id) throw new Error("Utenza mancante.");
+    return { tipo, id, sede: testo(o.sede, MAX_SEDE) };
+  }
   if (tipo === "riga") {
     const id = testo(o.id, 140);
     if (!id) throw new Error("Utenza mancante.");
@@ -42,6 +48,7 @@ function valida(input: unknown): ModificaUtenze {
       tipo,
       id,
       utente: testo(o.utente, MAX_UTENTE),
+      sede: testo(o.sede, MAX_SEDE),
       nota: testo(o.nota, MAX_NOTA),
       nota2: testo(o.nota2, MAX_NOTA),
     };

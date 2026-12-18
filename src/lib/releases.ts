@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.130.1",
+    date: "2026-12-18",
+    entries: [
+      {
+        title: "Utenze telefoniche: la colonna Sede",
+        description:
+          "Ogni numero ha ora la sua sede, accanto all'utente. Si sceglie dalla tendina sulla riga: Ufficio Fiano Romano, Ufficio Milano, oppure \"Altro\" per scriverne una a mano, che poi resta tra le scelte. Si salva da sola appena scelta. Nel foglio Excel dell'ufficio la sede non c'è: quella scritta sul portale resta anche quando si incolla un elenco nuovo. Esce anche nel CSV e nella stampa.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.130.0",
     date: "2026-12-18",
     entries: [

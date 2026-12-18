@@ -8,6 +8,9 @@
 //   nonAttiva  numero mobile che paga solo la rata di attivazione
 //   apparati   telefoni comprati a rate (la riga non ha un numero)
 //   fisso      linea fissa
+// Dalla 1.130.1 ogni riga ha anche la SEDE (Simone 18/12/2026: "aggiungi la
+// colonna della sede"): nel foglio dell'ufficio non c'e, si sceglie dal
+// portale e resta scritta anche quando si incolla un elenco nuovo.
 // Niente React e niente rete: le stesse funzioni girano nel browser (lettura
 // dell'incolla, totali) e sul server (controllo di quello che arriva).
 
@@ -22,6 +25,8 @@ export interface RigaUtenza {
   numero: string;
   /** Chi lo usa. Vuoto = da identificare (nel foglio "???"). */
   utente: string;
+  /** A quale ufficio o appalto appartiene. Vuoto = non ancora scritta. */
+  sede: string;
   voce: string;
   importo: number;
   voce2: string;
@@ -50,11 +55,15 @@ export interface UtenzeDb {
 
 export type ModificaUtenze =
   | { tipo: "carica"; righe: RigaUtenza[]; periodo: string; totaleFoglio: number | null }
-  | { tipo: "riga"; id: string; utente: string; nota: string; nota2: string }
+  | { tipo: "riga"; id: string; utente: string; sede: string; nota: string; nota2: string }
+  | { tipo: "sede"; id: string; sede: string }
   | { tipo: "periodo"; periodo: string };
 
 export const MAX_RIGHE = 400;
 export const MAX_UTENTE = 60;
+export const MAX_SEDE = 40;
+/** Le sedi proposte nella tendina; le altre si scrivono a mano. */
+export const SEDI_UTENZE: readonly string[] = ["Ufficio Fiano Romano", "Ufficio Milano"];
 export const MAX_NOTA = 300;
 export const MAX_PERIODO = 80;
 
@@ -118,6 +127,7 @@ export function pulisciRiga(v: unknown): RigaUtenza | null {
     tipo,
     numero,
     utente: pulito(o.utente, MAX_UTENTE),
+    sede: pulito(o.sede, MAX_SEDE),
     voce: pulito(o.voce, 80),
     importo: num(o.importo),
     voce2: pulito(o.voce2, 80),
@@ -138,6 +148,8 @@ interface Colonne {
   attive: number;
   numero: number;
   utente: number;
+  /** Nel foglio dell'ufficio non c'e: -1. Si legge se un giorno la aggiungono. */
+  sede: number;
   voce: number;
   importo: number;
   voce2: number;
@@ -154,6 +166,7 @@ const COLONNE_FOGLIO: Colonne = {
   attive: 0,
   numero: 1,
   utente: 2,
+  sede: -1,
   voce: 3,
   importo: 4,
   voce2: 5,
@@ -176,6 +189,7 @@ function colonneDaTitoli(celle: string[]): Colonne | null {
     attive: -1,
     numero,
     utente: -1,
+    sede: -1,
     voce: -1,
     importo: -1,
     voce2: -1,
@@ -190,6 +204,7 @@ function colonneDaTitoli(celle: string[]): Colonne | null {
     if (i === numero) return;
     if (x.startsWith("attiv")) c.attive = i;
     else if (x === "utente" || x === "utilizzatore" || x === "nome") c.utente = i;
+    else if (x === "sede" || x === "ufficio") c.sede = i;
     else if (x === "voce" || x === "voce 1") c.voce = i;
     else if (x === "voce 2") c.voce2 = i;
     else if (x.startsWith("importo")) {
@@ -245,7 +260,7 @@ export function leggiIncolla(testo: string): LetturaIncolla {
     const inSeconda = linee.filter((c) => eNumero(c[1] ?? "")).length;
     if (inPrima > inSeconda) {
       col = Object.fromEntries(
-        Object.entries(COLONNE_FOGLIO).map(([k, i]) => [k, i - 1]),
+        Object.entries(COLONNE_FOGLIO).map(([k, i]) => [k, i < 0 ? -1 : i - 1]),
       ) as unknown as Colonne;
     }
   }
@@ -291,6 +306,7 @@ export function leggiIncolla(testo: string): LetturaIncolla {
       tipo,
       numero,
       utente: eIgnoto(utenteGrezzo) ? "" : utenteGrezzo,
+      sede: cella(col.sede),
       voce,
       importo,
       voce2: cella(col.voce2),
@@ -311,9 +327,10 @@ export function leggiIncolla(testo: string): LetturaIncolla {
 // Modifiche e totali
 // ---------------------------------------------------------------------------
 
-/** Un elenco nuovo prende il posto del vecchio. Dove nel foglio il nome o una
- *  nota sono vuoti resta quello che era stato scritto sul portale: un numero
- *  identificato qui non torna "da identificare" al prossimo incolla. */
+/** Un elenco nuovo prende il posto del vecchio. Dove nel foglio il nome, la
+ *  sede o una nota sono vuoti resta quello che era stato scritto sul portale:
+ *  un numero identificato qui non torna "da identificare" al prossimo
+ *  incolla, e la sede scelta dalla tendina non si perde. */
 function conQuelloDiPrima(nuove: RigaUtenza[], vecchie: RigaUtenza[]): RigaUtenza[] {
   const prima = new Map(vecchie.map((r) => [r.id, r]));
   return nuove.map((r) => {
@@ -322,6 +339,7 @@ function conQuelloDiPrima(nuove: RigaUtenza[], vecchie: RigaUtenza[]): RigaUtenz
     return {
       ...r,
       utente: r.utente || v.utente,
+      sede: r.sede || v.sede,
       nota: r.nota || v.nota,
       nota2: r.nota2 || v.nota2,
     };
@@ -346,10 +364,14 @@ export function applicaModificaUtenze(
   if (mod.tipo === "periodo") return { ...db, periodo: mod.periodo };
   if (!db.righe.some((r) => r.id === mod.id))
     throw new Error("Utenza non trovata: ricarica la pagina.");
+  if (mod.tipo === "sede")
+    return { ...db, righe: db.righe.map((r) => (r.id === mod.id ? { ...r, sede: mod.sede } : r)) };
   return {
     ...db,
     righe: db.righe.map((r) =>
-      r.id === mod.id ? { ...r, utente: mod.utente, nota: mod.nota, nota2: mod.nota2 } : r,
+      r.id === mod.id
+        ? { ...r, utente: mod.utente, sede: mod.sede, nota: mod.nota, nota2: mod.nota2 }
+        : r,
     ),
   };
 }
