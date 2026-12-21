@@ -36,6 +36,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.133.0",
+    date: "2026-12-21",
+    entries: [
+      {
+        title: "Costi appalti: il portale legge i file mensili",
+        description:
+          'Da fine novembre i costi non stanno più in un file per settimana ma in un file per mese, nella sottocartella Costi ("Analisi costi appalti Dicembre"). Il portale ora legge anche quelli, da solo come prima: ogni colonna del file diventa una settimana. Con la prima lettura arrivano le settimane da giugno a oggi.',
+        tag: "feature",
+        audience: "direzione",
+      },
+      {
+        title: "Costi appalti: le settimane a cavallo di due mesi tornano intere",
+        description:
+          "Nel file mensile la settimana tra due mesi è spezzata in due colonne, una per file. Il portale somma i due pezzi e la mostra da lunedì a domenica. Le settimane non ancora compilate, che hanno solo i costi fissi, non si leggono. Dove c'è sia il file mensile sia quello settimanale vale il mensile, che è quello aggiornato.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.132.0",
     date: "2026-12-21",
     entries: [

@@ -14,8 +14,11 @@ import {
   TARGET_HOST,
 } from "./sharepoint.server";
 import {
+  applicaFileMese,
   emptyCostiAppaltiDb,
+  fileCostiMese,
   fileCostiSettimana,
+  leggiFileMese,
   leggiFoglioCosti,
   leggiPeriodo,
   righeDaCelle,
@@ -118,8 +121,18 @@ export async function eliminaSettimanaCosti(id: string, utente: string): Promise
 // modifica) e li passa allo stesso lettore del caricamento a mano. Una
 // settimana corretta nel portale non viene rimpiazzata dal file.
 // ---------------------------------------------------------------------------
+//
+// I FILE MENSILI (1.133.0, Simone 21/12/2026: "spiegami perché non lo fa in
+// automatico" e poi "sì, prepara la lettura dei file mensili"). Da fine
+// novembre i file settimanali non vengono più compilati (l'ultimo è la WK47):
+// i numeri stanno in un file per mese nella sottocartella Costi ("Analisi
+// costi appalti Dicembre.xlsx"), con una colonna per settimana. Il portale
+// legge anche quelli, sempre solo i nuovi o cambiati. Il file mensile vince
+// sul settimanale della stessa settimana, perché è quello che si continua ad
+// aggiornare; il settimanale superato non si riscarica più.
 const SITO_DOCUMENTI = "DocumentiCondivisi";
 export const CARTELLA_COSTI = "Operativo/Analisi";
+export const CARTELLA_COSTI_MESE = "Operativo/Analisi/Costi";
 
 interface FiglioCartella {
   id: string;
@@ -160,6 +173,15 @@ export async function leggiCartellaCosti(utente: string): Promise<CostiAppaltiDb
       continue;
     }
     if (gia && gia.fileModificato === modificato) continue;
+    // La sua settimana ora viene da un file mensile: finché il settimanale
+    // non cambia non serve riscaricarlo per scartarlo di nuovo.
+    const superato = db.superati?.[f.name];
+    if (
+      !gia &&
+      superato?.modificato === modificato &&
+      db.settimane.some((x) => x.id === superato.id && x.daMese)
+    )
+      continue;
     try {
       const pieno = await withDiscoveryRetry(() =>
         gatewayJson<FiglioCartella>(`/sites/${sito.id}/drive/items/${f.id}`),
@@ -189,8 +211,16 @@ export async function leggiCartellaCosti(utente: string): Promise<CostiAppaltiDb
         caricataDa: `cartella ${CARTELLA_COSTI}`,
         fileModificato: modificato,
       };
-      if (db.settimane.find((x) => x.id === s.id)?.origine === "portale") {
+      const stessa = db.settimane.find((x) => x.id === s.id);
+      if (stessa?.origine === "portale") {
         esito.saltati.push(f.name);
+        continue;
+      }
+      if (stessa?.daMese) {
+        db = {
+          ...db,
+          superati: { ...(db.superati ?? {}), [f.name]: { modificato, id: s.id } },
+        };
         continue;
       }
       // Un file rinominato: la sua settimana di prima non resta doppia.
@@ -201,9 +231,60 @@ export async function leggiCartellaCosti(utente: string): Promise<CostiAppaltiDb
       esito.errori.push(`${f.name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // I file mensili della sottocartella Costi.
+  let fileMese: FiglioCartella[] = [];
+  try {
+    const figliMese = await gatewayJson<{ value: FiglioCartella[] }>(
+      `/sites/${sito.id}/drive/root:/${encPath(CARTELLA_COSTI_MESE)}:/children?$select=id,name,file,lastModifiedDateTime&$top=200`,
+    );
+    fileMese = (figliMese.value ?? [])
+      .filter((f) => f.file && fileCostiMese(f.name))
+      .sort((a, b) => (a.lastModifiedDateTime ?? "").localeCompare(b.lastModifiedDateTime ?? ""));
+  } catch (e) {
+    // La sottocartella può non esserci: allora ci sono solo i settimanali.
+    if (!(e instanceof SpHttpError && e.status === 404))
+      esito.errori.push(`${CARTELLA_COSTI_MESE}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  esito.trovati += fileMese.length;
+  for (const f of fileMese) {
+    const modificato = f.lastModifiedDateTime ?? "";
+    if (modificato && db.mesi?.[f.name] === modificato) continue;
+    try {
+      const pieno = await withDiscoveryRetry(() =>
+        gatewayJson<FiglioCartella>(`/sites/${sito.id}/drive/items/${f.id}`),
+      );
+      const url = pieno["@microsoft.graph.downloadUrl"];
+      if (!url) throw new Error("downloadUrl non disponibile da Graph");
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`download fallito (${res.status})`);
+      const wb = XLSX.read(await res.arrayBuffer());
+      const pezzi = leggiFileMese(
+        wb.SheetNames.map((nome) => ({
+          nome,
+          celle: wb.Sheets[nome] as unknown as Record<string, unknown>,
+        })),
+        f.name,
+        ora.slice(0, 10),
+      );
+      if (!pezzi) throw new Error("nessun foglio di appalto");
+      const r = applicaFileMese(
+        db,
+        f.name,
+        modificato,
+        pezzi,
+        ora,
+        `cartella ${CARTELLA_COSTI_MESE}`,
+      );
+      db = r.db;
+      if (r.saltate) esito.saltati.push(f.name);
+      esito.letti.push(f.name);
+    } catch (e) {
+      esito.errori.push(`${f.name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   return scrivi(
     { ...db, ultimaLettura: esito },
     utente,
-    `letta la cartella ${CARTELLA_COSTI} (${esito.trovati} file, ${esito.letti.length} nuovi o cambiati, ${esito.errori.length} errori)`,
+    `lette le cartelle ${CARTELLA_COSTI} e ${CARTELLA_COSTI_MESE} (${esito.trovati} file, ${esito.letti.length} nuovi o cambiati, ${esito.errori.length} errori)`,
   );
 }

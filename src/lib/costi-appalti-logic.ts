@@ -70,6 +70,22 @@ export interface SettimanaCosti {
   /** Data di modifica del file letto dalla cartella condivisa: finché non
    *  cambia, il file non si rilegge. */
   fileModificato?: string;
+  /** Letta da un file MENSILE ("Analisi costi appalti Dicembre.xlsx"): la
+   *  settimana va da lunedì a domenica anche quando il mese la spezza. */
+  daMese?: boolean;
+  /** I pezzi da cui è fatta, quando sta a cavallo di due mesi (uno per file):
+   *  servono a rifare la somma quando cambia uno solo dei due file. */
+  pezzi?: PezzoSettimana[];
+  appalti: AppaltoCosti[];
+}
+
+/** Una colonna di un file mensile: la settimana, o il pezzo di settimana che
+ *  cade in quel mese ("SETTIMANA (30/11 - 30/11)"). */
+export interface PezzoSettimana {
+  file: string;
+  dal: string;
+  al: string;
+  etichetta: string;
   appalti: AppaltoCosti[];
 }
 
@@ -79,6 +95,12 @@ export interface CostiAppaltiDb {
   settimane: SettimanaCosti[];
   /** L'ultima lettura della cartella condivisa (Operativo/Analisi). */
   ultimaLettura?: LetturaCartellaCosti;
+  /** I file mensili già letti: nome → data di modifica. Finché non cambia,
+   *  il file non si riscarica. */
+  mesi?: Record<string, string>;
+  /** I file settimanali la cui settimana ora viene da un file mensile: non
+   *  si riscaricano a ogni lettura per poi scartarli. */
+  superati?: Record<string, { modificato: string; id: string }>;
   aggiornatoIl?: string;
   aggiornatoDa?: string;
 }
@@ -722,4 +744,344 @@ export function daConfermare(appalti: readonly AppaltoCosti[]): number {
     for (const v of [...a.ricavi, ...a.costi]) if (v.fonte === "copiata") n++;
   }
   return n;
+}
+
+// --- i file mensili -----------------------------------------------------------
+// 1.133.0, Simone 21/12/2026: "lancia un aggiornamento per costi appalti, poi
+// spiegami perché non lo fa in automatico" e poi "sì, prepara la lettura dei
+// file mensili". Da fine novembre i numeri non stanno più in un file per
+// settimana ("Costi WK47.xlsx" è l'ultimo compilato) ma in un file per mese,
+// nella sottocartella Costi: "Analisi costi appalti Dicembre.xlsx". Dentro c'è
+// un foglio per appalto e, nel foglio, UNA COLONNA PER SETTIMANA:
+//   VOCE | TOTALE REALE | TOTALE | SETTIMANA (01/12 - 06/12) | … | Note | Descrizione
+// con le stesse righe del file settimanale (WK, GG, i ricavi, RICAVI, i costi,
+// COSTI, MOL 1). Tre cose sono diverse dal file settimanale:
+//  - le settimane A CAVALLO DI DUE MESI sono spezzate: lunedì 30/11 sta nel
+//    file di novembre, dall'1 al 6/12 in quello di dicembre. Il portale le
+//    rimette insieme (lunedì-domenica), sommando i due pezzi;
+//  - le settimane NON ANCORA COMPILATE hanno già i costi mensili riportati ai
+//    giorni e nessun ricavo: non sono dati, si saltano finché i ricavi sono
+//    tutti a zero;
+//  - il foglio Postadoc ha più tabelle una sotto l'altra (TOTALE, COLLEFERRO,
+//    HUB…): si legge la PRIMA, che è il totale (o l'unica). Il foglio "Weekly"
+//    è la somma di tutti gli appalti e non si legge, come il "Totale" di prima.
+// L'anno non è scritto da nessuna parte: si ricava dal calendario (le colonne
+// cominciano di lunedì o il primo del mese e finiscono di domenica o a fine
+// mese: torna in un anno solo tra quelli vicini).
+
+/** I file mensili si riconoscono dal nome: "Analisi costi appalti Dicembre.xlsx". */
+export const fileCostiMese = (nome: string) =>
+  /^analisi\s+costi\s+appalti\b.*\.xls[xm]?$/i.test(nome.trim());
+
+const SETTIMANA_COL =
+  /settimana\s*\(?\s*(\d{1,2})\s*[/.]\s*(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*[/.]\s*(\d{1,2})/i;
+const lettera = (i: number) => {
+  let n = i + 1;
+  let out = "";
+  while (n > 0) {
+    out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+};
+
+/** Il lunedì della settimana di una data YYYY-MM-DD. */
+export const lunediDi = (data: string) =>
+  iso(
+    new Date(
+      Date.parse(`${data}T00:00:00Z`) -
+        ((new Date(`${data}T00:00:00Z`).getUTCDay() + 6) % 7) * 86400000,
+    ),
+  );
+
+/** Una colonna-settimana di un foglio mensile, prima di sapere l'anno. */
+export interface ColonnaMese {
+  etichetta: string;
+  g1: number;
+  m1: number;
+  g2: number;
+  m2: number;
+  appalto: AppaltoCosti;
+}
+
+/** Legge un foglio di appalto di un file mensile: un appalto per ogni colonna
+ *  "SETTIMANA (…)". `ws` è il foglio letto con SheetJS (oggetto "A1" → cella).
+ *  `null` se non è un foglio di appalto (Weekly, Stima, Real, Team Centrale…). */
+export function leggiFoglioMese(
+  nome: string,
+  ws: Record<string, unknown>,
+  maxRighe = 90,
+  maxColonne = 20,
+): ColonnaMese[] | null {
+  if (/^(weekly|totale|total|riepilogo)$/i.test(nome.trim())) return null;
+  type Cella = { v?: unknown; w?: string; t?: string } | undefined;
+  const cella = (c: number, r: number) => ws[`${lettera(c)}${r}`] as Cella;
+  // Le celle in errore (#DIV/0!) in SheetJS hanno come valore il CODICE
+  // dell'errore, un numero: vanno lette come vuote.
+  const valore = (x: Cella) => (x && x.t !== "e" ? (x.v ?? null) : null);
+  const colonneSettimana = (r: number) => {
+    const out: { c: number; etichetta: string; m: RegExpMatchArray }[] = [];
+    for (let c = 1; c < maxColonne; c++) {
+      const testo = String(valore(cella(c, r)) ?? "");
+      const m = testo.match(SETTIMANA_COL);
+      if (m) out.push({ c, etichetta: testo.replace(/\s+/g, " ").trim(), m });
+    }
+    return out;
+  };
+  // La testata della prima tabella del foglio.
+  let testata = 0;
+  let colonne: ReturnType<typeof colonneSettimana> = [];
+  for (let r = 1; r <= 12 && !testata; r++) {
+    colonne = colonneSettimana(r);
+    if (colonne.length) testata = r;
+  }
+  if (!testata) return null;
+  let colNota = -1;
+  for (let c = 1; c < maxColonne && colNota < 0; c++)
+    if (/^descrizione$/i.test(String(valore(cella(c, testata)) ?? "").trim())) colNota = c;
+  // La tabella finisce alla riga del MOL (sotto ci sono note, "REAL?" e nel
+  // file di giugno un dettaglio dei ricavi con un'altra riga RICAVI), o dove
+  // comincia la tabella dopo.
+  let fine = maxRighe;
+  for (let r = testata + 1; r <= maxRighe; r++) {
+    if (colonneSettimana(r).length) {
+      fine = r - 1;
+      break;
+    }
+    if (/^MOL\b/.test(normVoce(valore(cella(0, r))))) {
+      fine = r;
+      break;
+    }
+  }
+  const out: ColonnaMese[] = [];
+  for (const col of colonne) {
+    const righe: RigaFoglioCosti[] = [["VOCE", col.etichetta, ""]];
+    for (let r = testata + 1; r <= fine; r++) {
+      const n = colNota >= 0 ? cella(colNota, r) : undefined;
+      const nota =
+        n && n.t !== "e" ? (n.t === "n" ? String(n.w ?? n.v ?? "") : String(n.v ?? "")) : "";
+      righe.push([valore(cella(0, r)) ?? "", valore(cella(col.c, r)), nota]);
+    }
+    const letto = leggiFoglioCosti(nome, righe);
+    if (!letto) continue;
+    const [g1, m1, g2, m2] = [col.m[1], col.m[2], col.m[3], col.m[4]].map(Number);
+    out.push({ etichetta: col.etichetta, g1, m1, g2, m2, appalto: letto.appalto });
+  }
+  return out.length ? out : null;
+}
+
+/** L'anno di un file mensile dalle sue colonne: quello in cui ogni colonna
+ *  comincia di lunedì (o il primo del mese) e finisce di domenica (o a fine
+ *  mese). Si provano l'anno scritto nel nome del file, se c'è, poi quello di
+ *  oggi, il precedente e il successivo. */
+export function annoColonne(
+  colonne: readonly { g1: number; m1: number; g2: number; m2: number }[],
+  oggi: string,
+  annoNome?: number,
+): number {
+  const torna = (anno: number) =>
+    colonne.every((p) => {
+      const d1 = giorno(anno, p.m1, p.g1);
+      const d2 = giorno(anno, p.m2, p.g2);
+      // 30/02 e simili: la data "scivola" nel mese dopo.
+      if (d1.getUTCMonth() !== p.m1 - 1 || d2.getUTCMonth() !== p.m2 - 1) return false;
+      const giorni = (d2.getTime() - d1.getTime()) / 86400000;
+      if (giorni < 0 || giorni > 6) return false;
+      const fineMese = new Date(Date.UTC(anno, p.m2, 0)).getUTCDate();
+      return (d1.getUTCDay() === 1 || p.g1 === 1) && (d2.getUTCDay() === 0 || p.g2 === fineMese);
+    });
+  const annoOggi = Number(oggi.slice(0, 4));
+  const candidati =
+    annoNome && annoNome > 2000 ? [annoNome] : [annoOggi, annoOggi - 1, annoOggi + 1, annoOggi - 2];
+  const giusto = candidati.find(torna);
+  if (giusto !== undefined) return giusto;
+  // Date scritte male: l'anno più recente in cui il mese non è nel futuro.
+  const p = colonne[0];
+  if (!p) return annoNome ?? annoOggi;
+  const limite = iso(new Date(Date.parse(`${oggi}T00:00:00Z`) + 45 * 86400000));
+  return annoNome ?? (iso(giorno(annoOggi, p.m1, p.g1)) <= limite ? annoOggi : annoOggi - 1);
+}
+
+/** Legge un file mensile intero: i suoi fogli → i pezzi di settimana, uno per
+ *  colonna, con gli appalti di tutti i fogli. Le colonne senza ricavi (le
+ *  settimane non ancora compilate) non ci sono. `null` se nel file non c'è
+ *  nessun foglio di appalto. */
+export function leggiFileMese(
+  fogli: readonly { nome: string; celle: Record<string, unknown> }[],
+  nomeFile: string,
+  oggi: string,
+): PezzoSettimana[] | null {
+  const perColonna = new Map<string, { col: ColonnaMese; appalti: AppaltoCosti[] }>();
+  for (const f of fogli) {
+    const colonne = leggiFoglioMese(f.nome, f.celle);
+    if (!colonne) continue;
+    for (const col of colonne) {
+      const k = `${col.m1}-${col.g1}|${col.m2}-${col.g2}`;
+      const gia = perColonna.get(k) ?? { col, appalti: [] };
+      gia.appalti.push(col.appalto);
+      perColonna.set(k, gia);
+    }
+  }
+  if (!perColonna.size) return null;
+  const tutte = [...perColonna.values()];
+  const annoNome = Number(nomeFile.match(/\b(20\d{2})\b/)?.[1] ?? NaN);
+  const anno = annoColonne(
+    tutte.map((x) => x.col),
+    oggi,
+    Number.isFinite(annoNome) ? annoNome : undefined,
+  );
+  const file = nomeFile.replace(/\s+/g, " ").trim().slice(0, 120);
+  const pezzi: PezzoSettimana[] = [];
+  for (const { col, appalti } of tutte) {
+    // Una settimana è compilata quando qualcuno ha scritto un ricavo.
+    const ricavi = appalti.reduce(
+      (s, a) => s + a.ricavi.reduce((x, v) => x + Math.abs(v.importo), 0),
+      0,
+    );
+    if (ricavi < 0.005) continue;
+    const dal = iso(giorno(anno, col.m1, col.g1));
+    const al = iso(giorno(col.m2 < col.m1 ? anno + 1 : anno, col.m2, col.g2));
+    if (al < dal) continue;
+    pezzi.push({ file, dal, al, etichetta: col.etichetta.slice(0, 80), appalti });
+  }
+  return pezzi.sort((a, b) => a.dal.localeCompare(b.dal));
+}
+
+const ddmmCosti = (data: string) => `${data.slice(8, 10)}/${data.slice(5, 7)}`;
+
+/** Somma i pezzi di una settimana: uno solo, o due quando la settimana è a
+ *  cavallo di due mesi. Gli appalti e le voci restano nell'ordine dei fogli. */
+export function unisciPezzi(pezzi: readonly PezzoSettimana[]): {
+  dal: string;
+  al: string;
+  etichetta: string;
+  file: string;
+  appalti: AppaltoCosti[];
+} {
+  const ordinati = [...pezzi].sort((a, b) => a.dal.localeCompare(b.dal));
+  const dal = ordinati[0]?.dal ?? "";
+  const al = ordinati.reduce((m, p) => (p.al > m ? p.al : m), dal);
+  const per = new Map<string, AppaltoCosti>();
+  const somma = (dove: VoceCosti[], v: VoceCosti) => {
+    const gia = dove.find((x) => x.voce === v.voce);
+    if (!gia) {
+      dove.push({ ...v });
+      return;
+    }
+    gia.importo = r4(gia.importo + v.importo);
+    if (v.nota) gia.nota = v.nota;
+  };
+  for (const p of ordinati)
+    for (const a of p.appalti) {
+      const k = chiaveAppalto(a.nome);
+      const gia = per.get(k);
+      if (!gia) {
+        per.set(k, {
+          nome: a.nome,
+          giorni: a.giorni,
+          ricavi: a.ricavi.map((v) => ({ ...v })),
+          costi: a.costi.map((v) => ({ ...v })),
+        });
+        continue;
+      }
+      if (a.giorni) gia.giorni = (gia.giorni ?? 0) + a.giorni;
+      for (const v of a.ricavi) somma(gia.ricavi, v);
+      for (const v of a.costi) somma(gia.costi, v);
+    }
+  const file = [...new Set(ordinati.map((p) => p.file))].join(" + ");
+  return {
+    dal,
+    al,
+    etichetta:
+      ordinati.length === 1
+        ? ordinati[0].etichetta
+        : `SETTIMANA (${ddmmCosti(dal)} - ${ddmmCosti(al)})`,
+    file,
+    appalti: [...per.values()],
+  };
+}
+
+/** I pezzi di una settimana letta da un file mensile (se è fatta di un pezzo
+ *  solo, il pezzo è la settimana stessa). */
+export function pezziDi(s: SettimanaCosti): PezzoSettimana[] {
+  if (s.pezzi?.length) return s.pezzi;
+  return [{ file: s.file, dal: s.dal, al: s.al, etichetta: s.etichetta, appalti: s.appalti }];
+}
+
+function settimanaDaPezzi(
+  pezzi: readonly PezzoSettimana[],
+  ora: string,
+  da: string,
+  modificato: string,
+): SettimanaCosti {
+  const u = unisciPezzi(pezzi);
+  const base = validaSettimana(u);
+  const puliti: PezzoSettimana[] = [...pezzi]
+    .sort((a, b) => a.dal.localeCompare(b.dal))
+    .map((p) => ({
+      file: p.file,
+      dal: p.dal,
+      al: p.al,
+      etichetta: p.etichetta,
+      appalti: validaSettimana(p).appalti,
+    }));
+  return {
+    ...base,
+    // Una settimana, una riga: il lunedì, anche se il pezzo comincia dopo.
+    id: lunediDi(u.dal),
+    wk: settimanaIso(u.dal).wk,
+    caricataIl: ora,
+    caricataDa: da,
+    fileModificato: modificato,
+    daMese: true,
+    ...(puliti.length > 1 ? { pezzi: puliti } : {}),
+  };
+}
+
+/** Mette nel db quello che si è appena letto da UN file mensile.
+ *  - Quello che il file aveva dato la volta prima viene tolto e rimesso: se
+ *    una settimana non c'è più (ricavi cancellati) sparisce.
+ *  - Una settimana a cavallo di due mesi tiene il pezzo dell'altro file.
+ *  - Il file mensile VINCE sul file settimanale della stessa settimana (è
+ *    quello che si continua ad aggiornare), che viene segnato tra i superati.
+ *  - Una settimana corretta nel portale non si tocca (`saltate`). */
+export function applicaFileMese(
+  db: CostiAppaltiDb,
+  file: string,
+  modificato: string,
+  pezzi: readonly PezzoSettimana[],
+  ora: string,
+  da: string,
+): { db: CostiAppaltiDb; saltate: number; lette: number } {
+  let settimane = db.settimane.flatMap((s): SettimanaCosti[] => {
+    if (!s.daMese || s.origine === "portale") return [s];
+    const miei = pezziDi(s);
+    const altri = miei.filter((p) => p.file !== file);
+    if (altri.length === miei.length) return [s];
+    if (!altri.length) return [];
+    return [settimanaDaPezzi(altri, s.caricataIl, s.caricataDa, s.fileModificato ?? "")];
+  });
+  const superati = { ...(db.superati ?? {}) };
+  let saltate = 0;
+  let lette = 0;
+  for (const p of pezzi) {
+    const id = lunediDi(p.dal);
+    const gia = settimane.find((s) => s.id === id);
+    if (gia?.origine === "portale") {
+      saltate++;
+      continue;
+    }
+    if (gia && !gia.daMese && gia.file)
+      superati[gia.file] = { modificato: gia.fileModificato ?? "", id };
+    const insieme = gia?.daMese ? [...pezziDi(gia), p] : [p];
+    const nuova = settimanaDaPezzi(insieme, ora, da, modificato);
+    settimane = [nuova, ...settimane.filter((s) => s.id !== id)];
+    lette++;
+  }
+  settimane = settimane.sort((a, b) => b.dal.localeCompare(a.dal)).slice(0, 260);
+  return {
+    db: { ...db, settimane, superati, mesi: { ...(db.mesi ?? {}), [file]: modificato } },
+    saltate,
+    lette,
+  };
 }

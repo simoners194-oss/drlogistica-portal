@@ -629,17 +629,20 @@ const en = {
   "fin.tabCosti": "Contract costs",
   "ca.titolo": "Costs by contract",
   "ca.intro":
-    "The weekly cost files (one Excel sheet per contract) become this page: revenue, costs item by item and margin. The portal picks them up by itself from the shared folder: just save them there. Switch on one or more customers to see only their costs. Totals are recomputed from the items.",
+    "The cost files (one Excel sheet per contract, one column per week) become this page: revenue, costs item by item and margin. The portal picks them up by itself from the shared folder: just save them there. Switch on one or more customers to see only their costs. Totals are recomputed from the items.",
   "ca.settimana": "Week",
   "ca.settimane": "weeks",
   "ca.caricaFile": "Upload a file",
   "ca.caricaFileTip":
     "For a file that is not in the shared folder: pick it from the computer and confirm it",
-  "ca.cartella": "Files read automatically from the folder",
+  "ca.cartella": "Files read automatically from the folders",
+  "ca.cartellaE": "and",
+  "ca.fileMeseAMano":
+    'The monthly "Analisi costi appalti" files are read from the folder: save the file in the Costi subfolder and press "Read the folder".',
   "ca.cartellaLeggi": "Read the folder",
   "ca.cartellaLeggendo": "Reading the folder…",
   "ca.cartellaTip":
-    "Looks at the shared folder Operativo / Analisi and reads the new or changed Costi WK files. It does it by itself when the tab opens.",
+    'Looks at the shared folder Operativo / Analisi and reads the new or changed files: the monthly "Analisi costi appalti" files in the Costi subfolder and the weekly "Costi WK" files. It does it by itself when the tab opens.',
   "ca.cartellaUltima": "last read",
   "ca.cartellaFile": "files",
   "ca.cartellaNuovi": "read now:",
@@ -674,7 +677,7 @@ const en = {
   "ca.controlloDiverso": "do not match in the file:",
   "ca.vuotoTitolo": "No week loaded",
   "ca.vuoto":
-    'The portal reads by itself the "Costi WK…xlsx" files saved in the shared folder Operativo / Analisi: press "Read the folder". Each file becomes a week, and more weeks build the trend. A file kept elsewhere can be uploaded by hand.',
+    'The portal reads by itself the monthly "Analisi costi appalti" files (subfolder Costi) and the weekly "Costi WK…xlsx" files saved in the shared folder Operativo / Analisi: press "Read the folder". Each week becomes a row of the trend. A weekly file kept elsewhere can be uploaded by hand.',
   "ca.totaleDr": "DR total",
   "ca.clientiScelti": "customers selected",
   "ca.clienti": "Customers",
@@ -3302,17 +3305,20 @@ const it: Record<DictKey, string> = {
   "fin.tabCosti": "Costi appalti",
   "ca.titolo": "Costi per appalto",
   "ca.intro":
-    "I file settimanali dei costi (un foglio di Excel per appalto) diventano questa pagina: ricavi, costi voce per voce e margine. Il portale li prende da solo dalla cartella condivisa: basta salvarli lì. Accendi uno o più clienti per vedere solo i loro costi. I totali sono ricalcolati dalle voci.",
+    "I file dei costi (un foglio di Excel per appalto, una colonna per settimana) diventano questa pagina: ricavi, costi voce per voce e margine. Il portale li prende da solo dalla cartella condivisa: basta salvarli lì. Accendi uno o più clienti per vedere solo i loro costi. I totali sono ricalcolati dalle voci.",
   "ca.settimana": "Settimana",
   "ca.settimane": "settimane",
   "ca.caricaFile": "Carica un file",
   "ca.caricaFileTip":
     "Per un file che non sta nella cartella condivisa: lo scegli dal computer e lo confermi",
-  "ca.cartella": "File letti da soli dalla cartella",
+  "ca.cartella": "File letti da soli dalle cartelle",
+  "ca.cartellaE": "e",
+  "ca.fileMeseAMano":
+    'I file mensili "Analisi costi appalti" si leggono dalla cartella: salva il file nella sottocartella Costi e premi "Leggi dalla cartella".',
   "ca.cartellaLeggi": "Leggi dalla cartella",
   "ca.cartellaLeggendo": "Leggo la cartella…",
   "ca.cartellaTip":
-    "Guarda la cartella condivisa Operativo / Analisi e legge i file Costi WK nuovi o cambiati. All'apertura della scheda lo fa da solo.",
+    'Guarda la cartella condivisa Operativo / Analisi e legge i file nuovi o cambiati: i mensili "Analisi costi appalti" della sottocartella Costi e i settimanali "Costi WK". All\'apertura della scheda lo fa da solo.',
   "ca.cartellaUltima": "ultima lettura",
   "ca.cartellaFile": "file",
   "ca.cartellaNuovi": "letti adesso:",
@@ -3347,7 +3353,7 @@ const it: Record<DictKey, string> = {
   "ca.controlloDiverso": "nel file non tornano:",
   "ca.vuotoTitolo": "Nessuna settimana caricata",
   "ca.vuoto":
-    'Il portale legge da solo i file "Costi WK…xlsx" salvati nella cartella condivisa Operativo / Analisi: premi "Leggi dalla cartella". Ogni file diventa una settimana, e con più settimane si forma l\'andamento. Un file che sta altrove si può caricare a mano.',
+    'Il portale legge da solo i file mensili "Analisi costi appalti" (sottocartella Costi) e i settimanali "Costi WK…xlsx" salvati nella cartella condivisa Operativo / Analisi: premi "Leggi dalla cartella". Ogni settimana diventa una riga dell\'andamento. Un file settimanale che sta altrove si può caricare a mano.',
   "ca.totaleDr": "Totale DR",
   "ca.clientiScelti": "clienti scelti",
   "ca.clienti": "Clienti",

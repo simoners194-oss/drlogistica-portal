@@ -17,6 +17,7 @@ import { EsportaStampa } from "@/components/EsportaStampa";
 import {
   chiaveAppalto,
   controlliAppalto,
+  fileCostiMese,
   leggiFoglioCosti,
   leggiPeriodo,
   righeDaCelle,
@@ -98,9 +99,10 @@ export function CostiAppaltiTab({
 
   // LA CARTELLA (Simone 13/11/2026: "non si può automatizzare? sono tutti
   // qui"). I file settimanali stanno nella cartella condivisa Operativo/
-  // Analisi: il portale la legge da solo e prende solo i file nuovi o
-  // cambiati. Parte da sola aprendo la scheda, se l'ultima lettura ha più di
-  // sei ore; il pulsante la rifà subito.
+  // Analisi, i mensili (1.133.0) nella sua sottocartella Costi: il portale le
+  // legge da solo e prende solo i file nuovi o cambiati. Parte da sola
+  // aprendo la scheda, se l'ultima lettura ha più di sei ore; il pulsante la
+  // rifà subito.
   const [leggendo, setLeggendo] = useState(false);
   const leggiCartella = (aMano: boolean) => {
     setLeggendo(true);
@@ -170,6 +172,12 @@ export function CostiAppaltiTab({
 
   // --- caricamento del file ---------------------------------------------------
   const leggiFile = async (file: File) => {
+    // I file mensili hanno una colonna per settimana: li legge la cartella.
+    // Questo caricamento prenderebbe la colonna del totale del mese.
+    if (fileCostiMese(file.name)) {
+      toast.error(t("ca.fileMeseAMano"));
+      return;
+    }
     setBusy(true);
     try {
       const XLSX = await import("xlsx");
@@ -439,7 +447,8 @@ export function CostiAppaltiTab({
             <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
               <FolderSync className="h-3.5 w-3.5 text-primary" />
               <span>
-                {t("ca.cartella")} <b className="text-foreground">Operativo / Analisi</b>
+                {t("ca.cartella")} <b className="text-foreground">Operativo / Analisi</b>{" "}
+                {t("ca.cartellaE")} <b className="text-foreground">Analisi / Costi</b>
               </span>
               {leggendo ? (
                 <span>· {t("ca.cartellaLeggendo")}</span>
