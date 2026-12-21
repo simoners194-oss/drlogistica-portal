@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.133.1",
+    date: "2026-12-21",
+    entries: [
+      {
+        title: "Cassa: lo spostamento con la freccia si può annullare",
+        description:
+          "La freccia nelle caselle vuote sposta una riga delle uscite con un clic solo: basta un clic sbagliato per toglierla dallo Standby. Ora dopo lo spostamento compare per otto secondi un avviso col nome della riga e il pulsante Annulla, che la rimette dov'era, con la sua divisione se era divisa.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.133.0",
     date: "2026-12-21",
     entries: [

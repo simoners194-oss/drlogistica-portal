@@ -214,6 +214,51 @@ export function testoQuoteCassa(q: QuoteColonneCassa | undefined): string {
     .join("|");
 }
 
+/** Quello che c'era su una riga prima di uno spostamento di colonna: basta
+ *  per rimetterla dov'era (1.133.1). */
+export interface PrimaDelloSpostamentoCassa {
+  /** Chiave della riga intera (per una riga divisa, non della parte). */
+  chiave: string;
+  /** Colonna forzata a mano che c'era (niente = stava nella sua colonna). */
+  b?: SecchioCassa;
+  /** Divisione tra le colonne che c'era, col suo mese. */
+  q?: QuoteColonneCassa;
+  qm?: string;
+  /** Riga a mano: la colonna sta scritta sulla riga, non negli stati. */
+  manuale?: { id: string; secchio: SecchioCassa };
+}
+
+/** ANNULLARE UNO SPOSTAMENTO (1.133.1, Simone 21/12/2026: una riga era uscita
+ *  da Standby 2 con un clic solo sulla freccia). Rimette sul foglio di ADESSO
+ *  la colonna e la divisione di prima, e nient'altro: nota, priorità, importo
+ *  e tutte le altre righe restano come sono, anche se nel frattempo sono
+ *  cambiate. Una riga a mano che non c'è più non si rimette. */
+export function annullaSpostamentoCassa(db: CassaDb, prima: PrimaDelloSpostamentoCassa): CassaDb {
+  const aMano = prima.manuale;
+  if (aMano && !db.manuali.some((m) => m.id === aMano.id)) return db;
+  const st: StatoRigaCassa = { ...(db.stati[prima.chiave] ?? {}) };
+  // La colonna di una riga a mano non sta negli stati: lì `b` non si tocca.
+  if (!aMano) {
+    if (prima.b) st.b = prima.b;
+    else delete st.b;
+  }
+  const q = quoteColonneValide(prima.q);
+  if (q) st.q = q;
+  else delete st.q;
+  if (q && prima.qm) st.qm = prima.qm;
+  else delete st.qm;
+  const stati = { ...db.stati };
+  if (Object.keys(st).length) stati[prima.chiave] = st;
+  else delete stati[prima.chiave];
+  return {
+    ...db,
+    stati,
+    manuali: aMano
+      ? db.manuali.map((m) => (m.id === aMano.id ? { ...m, secchio: aMano.secchio } : m))
+      : db.manuali,
+  };
+}
+
 export interface RigaManualeCassa {
   id: string;
   tipo: "manuale" | "amex";

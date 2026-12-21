@@ -78,6 +78,7 @@ import { esportaCsvFile } from "@/lib/csv";
 import type { StipendiDb } from "@/lib/stipendi-logic";
 import {
   agendaCassa,
+  annullaSpostamentoCassa,
   calendarioEntrate,
   chiaveSceltaFattura,
   costruisciCassa,
@@ -98,6 +99,7 @@ import {
   type FotografiaCassa,
   type GruppoClientiCassa,
   type PosizioneCassa,
+  type PrimaDelloSpostamentoCassa,
   type PrioritaCassa,
   type QuoteColonneCassa,
   type RigaCassa,
@@ -958,26 +960,44 @@ export function CassaProprietaView({
     }
     return out;
   };
-  const salva = async (prossimo: CassaDb) => {
-    const etichette = etichettePer(prossimo);
-    setDb(prossimo);
-    setSalvando(true);
-    try {
-      // Il registro lo tiene il server: non serve rimandarglielo.
-      const saved = await spCassaSalva({
-        data: { db: { ...prossimo, registro: undefined }, etichette },
-      });
-      setDb(saved);
-    } catch (e) {
-      toast.error(t("cpr.errSalva"), { description: e instanceof Error ? e.message : String(e) });
+  // L'ultimo foglio messo in pagina e il salvataggio in corso. Servono a chi
+  // agisce DOPO un salvataggio (l'annulla di uno spostamento): parte dal
+  // foglio salvato davvero, senza aspettare che la pagina si ridisegni.
+  const ultimoDb = useRef<CassaDb | null>(null);
+  const inCorso = useRef<Promise<boolean>>(Promise.resolve(true));
+  /** Salva il foglio. Risponde `true` se il salvataggio è riuscito. */
+  const salva = (prossimo: CassaDb): Promise<boolean> => {
+    const lavoro = (async () => {
+      const etichette = etichettePer(prossimo);
+      setDb(prossimo);
+      ultimoDb.current = prossimo;
+      setSalvando(true);
       try {
-        setDb(await spCassaGet());
-      } catch {
-        /* resta il db locale */
+        // Il registro lo tiene il server: non serve rimandarglielo.
+        const saved = await spCassaSalva({
+          data: { db: { ...prossimo, registro: undefined }, etichette },
+        });
+        setDb(saved);
+        ultimoDb.current = saved;
+        return true;
+      } catch (e) {
+        toast.error(t("cpr.errSalva"), {
+          description: e instanceof Error ? e.message : String(e),
+        });
+        try {
+          const riletto = await spCassaGet();
+          setDb(riletto);
+          ultimoDb.current = riletto;
+        } catch {
+          /* resta il db locale */
+        }
+        return false;
+      } finally {
+        setSalvando(false);
       }
-    } finally {
-      setSalvando(false);
-    }
+    })();
+    inCorso.current = lavoro;
+    return lavoro;
   };
   const setStato = (chiave: string, patch: Partial<StatoRigaCassa>) => {
     if (!db) return;
@@ -1097,6 +1117,63 @@ export function CassaProprietaView({
       return;
     }
     setStato(kRiga(c), { q: quote, qm: oggi.slice(0, 7) });
+  };
+  // SPOSTARE CON LA FRECCIA SI PUÒ ANNULLARE (1.133.1, Simone 21/12/2026: una
+  // riga era uscita da Standby 2 con un clic solo, e dal registro si vedeva
+  // quando ma non perché). La freccia sposta subito, come prima; per qualche
+  // secondo resta un avviso col nome della riga e "Annulla", che la rimette
+  // dov'era: la colonna, e la divisione se la riga era divisa. L'annulla
+  // aspetta che lo spostamento sia salvato e parte dal foglio salvato, così
+  // non scavalca quello che è stato fatto nel frattempo.
+  const spostaConAnnulla = (c: Cella, col: SecchioCassa) => {
+    if (!db) return;
+    const k = kRiga(c);
+    const aMano = c.tipo === "manuale" || c.tipo === "amex";
+    const riga = aMano ? db.manuali.find((m) => m.id === k.slice(4)) : undefined;
+    if (aMano && !riga) return;
+    // Le decisioni possono essere riportate da un'altra colonna del fornitore
+    // (vedi setStato): quelle sono lo stato di prima.
+    const st: StatoRigaCassa =
+      db.stati[k] ??
+      [...(esito?.righe ?? []), ...(esito?.oltre ?? [])].find(
+        (r) => r.chiave === k && r.statoDa?.length,
+      )?.statoRiportato ??
+      {};
+    const prima: PrimaDelloSpostamentoCassa = {
+      chiave: k,
+      ...(aMano ? {} : { b: st.b }),
+      q: st.q,
+      qm: st.qm,
+      ...(riga ? { manuale: { id: riga.id, secchio: riga.secchio } } : {}),
+    };
+    sposta(c, col);
+    const spostamento = inCorso.current;
+    const nomeCol =
+      col === "ora"
+        ? t("cpr.colUscite")
+        : col === "prossimi"
+          ? etichettaProssimiBreve(limite)
+          : col === "standby"
+            ? t("cpr.colStandby")
+            : t("cpr.colStandby2");
+    toast(`${c.nome}: ${t("cpr.spostataIn")} ${nomeCol}`, {
+      // Un avviso per riga: se la stessa riga si sposta di nuovo, vale l'ultimo.
+      id: `sposta|${k}`,
+      duration: 8000,
+      action: {
+        label: t("cpr.spostaAnnulla"),
+        onClick: () => {
+          void (async () => {
+            const riuscito = await spostamento;
+            await inCorso.current;
+            const base = ultimoDb.current;
+            if (!riuscito || !base) return;
+            if (await salva(annullaSpostamentoCassa(base, prima)))
+              toast.success(`${c.nome}: ${t("cpr.spostaAnnullata")}`);
+          })();
+        },
+      },
+    });
   };
   const correggi = (c: Cella, importo: number) => {
     if (c.tipo === "manuale" || c.tipo === "amex") {
@@ -1715,7 +1792,7 @@ export function CassaProprietaView({
           }
           limite={limiteVista}
           readOnly={soloLettura}
-          onSposta={sposta}
+          onSposta={spostaConAnnulla}
           onDividi={dividi}
           onImporto={correggi}
           onNota={annota}
