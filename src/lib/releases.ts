@@ -63,7 +63,7 @@ export const RELEASES: readonly Release[] = [
       {
         title: "Cassa proprietà: RID e RiBa di fine mese restano nel mese",
         description:
-          "Una RiBa o un RID che scadono l'ultimo giorno del mese finivano nel periodo dei primi giorni del mese dopo, come i bonifici. La banca però li prende il giorno scritto: ora stanno tra le Uscite del mese. Al 21/12/2026 erano sei fornitori con addebito al 31/12, 10.280,72 in tutto. Per i bonifici di fine mese non cambia nulla.",
+          "Una RiBa o un RID che scadono l'ultimo giorno del mese finivano nel periodo dei primi giorni del mese dopo, come i bonifici. La banca però li prende il giorno scritto: ora stanno tra le Uscite del mese. Al 21/12/2026 erano la RiBa di Califano Carrelli e il RID di Kion, 8.647,79 in tutto. Per i bonifici di fine mese non cambia nulla.",
         tag: "fix",
         audience: "direzione",
       },
