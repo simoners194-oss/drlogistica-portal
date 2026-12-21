@@ -1978,7 +1978,16 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
     // standby, con la data dopo il limite: sta nel foglio in un blocco suo,
     // ma fuori dal conto, dagli acconti e dalle compensazioni. Conta la data
     // della riga: scrivendone una dentro il periodo la fattura ci rientra.
-    if (g.tipo === "attiva" && attesa && !parcheggiata && riga.scadenza > limite) {
+    // Vale anche per l'ENTRATA SCRITTA A MANO (1.131.1, Simone 21/12/2026:
+    // "entrante da Galileo al 27 Febbraio"): fino alla 1.131.0 una riga a
+    // mano con la data oltre il periodo finiva tra gli "Incassi 1-N" e
+    // gonfiava il Reale con soldi che arrivano dopo.
+    if (
+      (g.tipo === "attiva" || g.tipo === "manuale") &&
+      attesa &&
+      !parcheggiata &&
+      riga.scadenza > limite
+    ) {
       riga.oltrePeriodo = true;
       riga.nelPeriodo = undefined;
       future.push(riga);

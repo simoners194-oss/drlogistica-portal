@@ -360,6 +360,12 @@ function slotsEntrate(
     // Un cliente: la sua riga sola, oppure il padre con le sue fatture.
     const diCliente = (nome: string, figli: Cella[], rientro: number): SlotE[] => {
       if (figli.length === 1) return [{ kind: "riga", c: figli[0], rientro }];
+      // Le righe scritte a mano non si chiudono sotto un totale (1.131.1,
+      // Simone 21/12/2026: "queste manuale dammi la possibilità di
+      // modificarlo direttamente"): due righe a mano con lo stesso nome
+      // restano due righe, ognuna con importo, nome, data e × cliccabili.
+      if (figli.every((c) => c.tipo === "manuale" || c.tipo === "amex"))
+        return figli.map((c): SlotE => ({ kind: "riga", c, rientro }));
       // La riga del cliente prende l'aspetto di una sua fattura, non della
       // compensazione: così resta la casella "Entra ora" anche nello Standby.
       const primo = figli.find((c) => c.tipo !== "compensazione") ?? figli[0];

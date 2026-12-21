@@ -36,6 +36,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.131.1",
+    date: "2026-12-21",
+    entries: [
+      {
+        title: "Cassa proprietà: le righe a mano si cambiano una per una sul foglio",
+        description:
+          "Due righe scritte a mano con lo stesso nome finivano chiuse sotto una riga sola col totale, e quel totale non si poteva toccare. Ora restano una sotto l'altra: su ognuna si clicca il numero per l'importo, il nome per rinominarla, \"attesa\" per la data, e la × a bordo riga la elimina.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+      {
+        title: "Cassa proprietà: l'entrata a mano con la data lontana non entra nel Reale",
+        description:
+          "Un'entrata scritta a mano con la data oltre il periodo finiva tra gli incassi del periodo e gonfiava il Reale. Ora segue la sua data come le fatture: oltre il periodo sta nel blocco delle fatture future, in fondo alle entrate, fuori dal conto. Con una data dentro il periodo torna a contare.",
+        tag: "fix",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.131.0",
     date: "2026-12-21",
     entries: [
