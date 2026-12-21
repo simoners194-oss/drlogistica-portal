@@ -46,7 +46,12 @@ import {
   type QuotaAppalto,
 } from "./flussi-logic";
 import type { ScadenzaFiscale } from "./fiscale-logic";
-import { agganciaPagamenti, incassiInBanca, type IncassoInBanca } from "./pagamenti-banca";
+import {
+  agganciaPagamenti,
+  incassiInBanca,
+  stessaControparte,
+  type IncassoInBanca,
+} from "./pagamenti-banca";
 import {
   chiaveNome,
   pagatiDelMese,
@@ -277,6 +282,9 @@ export interface CassaDb {
    *  scritto). Gli accrediti di quella controparte arrivati in banca da quel
    *  giorno lo scalano (1.121.0). Un accordo senza data non si scala. */
   accordiDal?: Record<string, string>;
+  /** Registro delle modifiche (1.131.0): lo scrive il server a ogni
+   *  salvataggio, le più recenti in cima. La pagina non lo manda mai. */
+  registro?: VoceRegistroCassa[];
   aggiornatoIl?: string;
   aggiornatoDa?: string;
 }
@@ -392,6 +400,10 @@ export interface RigaCassa {
   modalita?: string;
   /** Stipendi STIMATI (mesi senza ancora i netti di Lucrezia). */
   stima?: boolean;
+  /** Stima di una fattura ricorrente ad addebito automatico (1.131.0): il
+   *  giorno in cui è previsto l'addebito e l'ultimo già preso dalla banca,
+   *  per non scambiare la stima col RID appena passato. */
+  addebito?: { previsto: string; ultimo?: { data: string; importo: number } };
   /** Per raggruppare le uscite (Simone 02/11/2026): tipologia di costo
    *  (dalle fatture, poi dalla macrovoce del fornitore) e cliente/appalto di
    *  riferimento (ClienteRif, poi l'appalto del fornitore, gli stipendi per
@@ -1172,6 +1184,8 @@ const piuGiorni = (iso: string, n: number): string => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
+const euroIt = (n: number): string =>
+  n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Fatture ricorrenti STIMATE (Simone 04/11/2026: "i carburanti arrivano
  *  ogni 15 giorni, guarda l'andamento e replicalo"): per i fornitori con
@@ -1181,7 +1195,20 @@ const piuGiorni = (iso: string, n: number): string => {
  *  giorni il 15 e l'ultimo del mese (come fanno ENI e Kuwait), altrimenti
  *  ogni N giorni; scadenza = data + ritardo tipico delle ultime (mediana),
  *  con la regola di fine mese. Quando la fattura vera arriva, la stima di
- *  quella data sparisce da sola: si riparte sempre dall'ultima fattura vera. */
+ *  quella data sparisce da sola: si riparte sempre dall'ultima fattura vera.
+ *
+ *  1.131.0 (Simone 18 e 21/12/2026). Il 17/12 le due righe di stima dei
+ *  carburanti sono state azzerate a mano: dicevano solo "fattura attesa il
+ *  15/12 · RID" e sono state prese per il RID del 15/12, appena passato.
+ *  Tre cose:
+ *  - la riga dice QUANDO è previsto l'addebito e mostra l'ultimo che la banca
+ *    ha già preso da quel fornitore (dai movimenti, col nome del movimento);
+ *  - PASSATO IL GIORNO DELLA STIMA, LA STIMA NON C'È PIÙ ("enilive, passato
+ *    il giorno della stima azzeralo"): dal giorno dopo quello in cui la
+ *    fattura era attesa la riga esce dal foglio, senza toccarla a mano.
+ *    Tornerà la fattura vera, con la sua scadenza, quando arriva;
+ *  - RID e RiBa escono il giorno della scadenza: la regola di fine mese
+ *    ("scade l'ultimo, si paga il primo") vale per i bonifici, non per loro. */
 export function stimeFattureRicorrenti(
   passive: readonly FatturaConStato[],
   info: ReadonlyMap<string, FornitoreInfo>,
@@ -1189,8 +1216,28 @@ export function stimeFattureRicorrenti(
   limite: string,
   esclusioni: readonly { nome: string; mese?: string; meseFine?: string }[] = [],
   mezzi?: ParcoPerRipartizione,
+  movimenti: readonly { cliente?: string; importo: number; dataContabile: string }[] = [],
 ): Grezza[] {
   const out: Grezza[] = [];
+  // L'ultimo addebito che la banca ha già preso da un fornitore: l'uscita più
+  // recente il cui NOME combacia (anche un nome corto, se è tutto il nome).
+  const ultimoAddebito = (fornitore: string): { data: string; importo: number } | undefined => {
+    const suo = new Map<string, boolean>();
+    let u: { data: string; importo: number } | undefined;
+    for (const m of movimenti) {
+      if (!(m.importo < -0.005)) continue;
+      const d = (m.dataContabile ?? "").slice(0, 10);
+      if (!d || d > oggi || (u && d <= u.data)) continue;
+      const nome = m.cliente ?? "";
+      let v = suo.get(nome);
+      if (v == null) {
+        v = stessaControparte(nome, fornitore, true);
+        suo.set(nome, v);
+      }
+      if (v) u = { data: d, importo: r2(Math.abs(m.importo)) };
+    }
+    return u;
+  };
   const perForn = new Map<string, FatturaConStato[]>();
   for (const x of passive) {
     if (isNotaCredito(x.f.tipoDocumento) || /stornat/i.test(x.f.incassoAruba ?? "")) continue;
@@ -1207,14 +1254,16 @@ export function stimeFattureRicorrenti(
     const cadenza = info.get(k)?.stimaGiorni ?? 15;
     const media = r2(ultime.reduce((s, x) => s + Math.abs(x.f.totale), 0) / ultime.length);
     if (media <= 0.005) continue;
+    const mod = modalitaFattura(ultima.f, info);
+    const certa = mod !== "altro";
+    const scadDi = (iso: string) => (certa ? iso.slice(0, 10) : scadenzaEffettiva(iso));
     const ritardi = ultime
       .filter((x) => x.s.scadenza)
-      .map((x) => giorniTra(x.f.dataDocumento, scadenzaEffettiva(x.s.scadenza)))
+      .map((x) => giorniTra(x.f.dataDocumento, scadDi(x.s.scadenza)))
       .filter((n) => n >= 0 && n <= 120)
       .sort((a, b) => a - b);
     const ritardo = ritardi.length ? ritardi[Math.floor(ritardi.length / 2)] : cadenza;
-    const mod = modalitaFattura(ultima.f, info);
-    const certa = mod !== "altro";
+    const ultimo = certa ? ultimoAddebito(ultima.f.cliente) : undefined;
     const tip = (ultima.f.tipologiaCosto ?? info.get(k)?.macrovoce ?? "").trim();
     const cli = (ultima.f.clienteRif ?? info.get(k)?.appalto ?? "").trim();
     let data = ultima.f.dataDocumento;
@@ -1225,15 +1274,18 @@ export function stimeFattureRicorrenti(
         data =
           Number(data.slice(8, 10)) <= 20 ? fineMese(data) : `${meseDopo(data.slice(0, 7))}-15`;
       } else data = piuGiorni(data, cadenza);
-      const scad = scadenzaEffettiva(piuGiorni(data, ritardo));
+      const scad = scadDi(piuGiorni(data, ritardo));
       if (scad > limite) break;
       if (scad <= oggi) continue;
+      // Passato il giorno della stima, la stima non c'è più.
+      if (data < oggi) continue;
       if (esclusaDaFlussi(esclusioni, ultima.f.cliente, scad.slice(0, 7))) continue;
       out.push({
         chiave: `pstima|${k}|${data}`,
         tipo: "passiva",
         controparte: ultima.f.cliente,
-        descrizione: `stima · fattura attesa il ${ddmm(data)} · media delle ultime ${ultime.length}${certa ? ` · ${mod.toUpperCase()}` : ""}`,
+        descrizione: `stima · fattura attesa il ${ddmm(data)}${certa ? ` · addebito previsto il ${ddmm(scad)}` : ""} · media delle ultime ${ultime.length}${certa ? ` · ${mod.toUpperCase()}` : ""}${ultimo ? ` · ultimo addebito in banca il ${ddmm(ultimo.data)}: ${euroIt(ultimo.importo)}` : ""}`,
+        addebito: certa ? { previsto: scad, ultimo } : undefined,
         importo: media,
         scadenza: scad,
         certa,
@@ -1439,7 +1491,13 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
   for (const x of input.passive) {
     const res = residuoAperto(x);
     if (res <= 1 || !x.s.scadenza) continue;
-    const scad = scadenzaEffettiva(x.s.scadenza);
+    // RID E RIBA ESCONO IL GIORNO DELLA SCADENZA (1.131.0, Simone 21/12/2026:
+    // "Califano Carrelli perché la riba me le dà dal 1 al 15 gennaio quando
+    // la riba scade il 31/12?", "Kion anche scade il 31/12"). La regola di
+    // fine mese ("scade l'ultimo, si paga il primo del mese dopo") è dei
+    // bonifici: un addebito automatico la banca lo prende il giorno scritto.
+    const mod = modalitaFattura(x.f, input.infoFornitori);
+    const scad = mod !== "altro" ? x.s.scadenza.slice(0, 10) : scadenzaEffettiva(x.s.scadenza);
     if (esclusaDaFlussi(input.esclusioni, x.f.cliente, scad.slice(0, 7))) continue;
     const aggancio = agganci.get(x.f.nomeFile);
     if (aggancio && !db.stati[`pagb|${x.f.nomeFile}`]?.x) {
@@ -1465,7 +1523,6 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       gruppiComp.set(kc, c);
       continue;
     }
-    const mod = modalitaFattura(x.f, input.infoFornitori);
     const auto = secchioAuto(scad);
     const addebitata = mod !== "altro" && scad <= oggi;
     const k = `${chiaveCliente(x.f.cliente)}|${auto}${addebitata ? "|add" : ""}`;
@@ -1795,6 +1852,7 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
     limite,
     input.esclusioni,
     input.mezzi,
+    input.movimenti,
   ))
     grezze.push(g);
   // Le compensazioni NON sono più righe del foglio (dalla 1.116.0): si
@@ -2401,4 +2459,398 @@ export function agendaCassa(
       (a.data ?? "9999").localeCompare(b.data ?? "9999") ||
       a.testo.localeCompare(b.testo, "it"),
   );
+}
+
+// ---------------------------------------------------------------------------
+// REGISTRO DELLE MODIFICHE (1.131.0, Simone 18/12/2026: "hanno fatto un sacco
+// di roba manuale … se non li aggiorni io non ci capisco più nulla e il
+// programma perde di credibilità"). Il foglio diceva solo chi aveva salvato
+// per ultimo: alla domanda "chi ha toccato cosa" non c'era risposta.
+// Ora ogni salvataggio lascia una riga per ogni cosa cambiata: chi, quando,
+// quale riga, da quanto a quanto. Il confronto lo fa il SERVER tra il foglio
+// che c'era e quello che arriva, quindi non dipende dalla pagina che salva.
+// La pagina aggiunge solo quello che il server non può sapere: il nome della
+// riga come si legge nel foglio, l'importo calcolato e la colonna automatica.
+// Logica pura.
+// ---------------------------------------------------------------------------
+
+/** Che cosa è cambiato. I valori `prima` e `dopo` si leggono secondo questo:
+ *  - "importo", "entraOra": numero ("31796.84"); con "=" davanti è l'importo
+ *    CALCOLATO dal programma ("=31796.84", o "=" se non si conosce); vuoto =
+ *    nessun valore;
+ *  - "colonna": ora | prossimi | standby | standby2; "=" davanti = colonna
+ *    automatica ("=ora", o "=");
+ *  - "standby" (entrate): "1" = nello Standby 2, vuoto = tra le entranti;
+ *  - "nota", "nome", "data", "priorita", "periodo": testo;
+ *  - "tolta", "rimessa", "aggiunta", "eliminata", "aggancioNo", "aggancioSi",
+ *    "compensazioneNo", "compensazioneSi", "fotoSalvata", "fotoEliminata",
+ *    "ogniMese": l'importo della riga dove serve, altrimenti niente. */
+export type CosaRegistroCassa =
+  | "importo"
+  | "colonna"
+  | "standby"
+  | "nota"
+  | "nome"
+  | "data"
+  | "priorita"
+  | "tolta"
+  | "rimessa"
+  | "aggiunta"
+  | "eliminata"
+  | "ogniMese"
+  | "aggancioNo"
+  | "aggancioSi"
+  | "compensazioneNo"
+  | "compensazioneSi"
+  | "entraOra"
+  | "periodo"
+  | "fotoSalvata"
+  | "fotoEliminata"
+  | "altre";
+
+export interface VoceRegistroCassa {
+  /** Quando (ISO) e chi ha salvato. */
+  il: string;
+  da: string;
+  /** La riga toccata, come si legge nel foglio. */
+  riga: string;
+  cosa: CosaRegistroCassa;
+  prima?: string;
+  dopo?: string;
+  /** Colonna della riga a mano aggiunta o eliminata. */
+  col?: string;
+}
+
+/** Quello che la pagina sa di una riga e il server no. */
+export interface EtichettaRigaCassa {
+  /** Il nome della riga come si legge nel foglio. */
+  n: string;
+  /** L'importo calcolato dal programma (prima di una correzione a mano). */
+  i?: number;
+  /** La colonna automatica. */
+  c?: string;
+}
+
+/** Quante righe di registro si tengono, e quante al massimo per un solo
+ *  salvataggio (oltre, una riga sola dice quante altre). */
+export const REGISTRO_CASSA_MAX = 600;
+const REGISTRO_PER_SALVATAGGIO = 60;
+
+const numReg = (n: number | undefined | null): string => (n == null ? "" : String(r2(n)));
+const testoReg = (s: string | undefined, max = 140): string =>
+  (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+/** Il nome di una riga ricavato dalla sua chiave, quando la pagina non l'ha
+ *  mandato (riga non più nel foglio, salvataggio da una pagina vecchia). */
+export function nomeDaChiaveCassa(
+  chiave: string,
+  manuali: ReadonlyMap<string, RigaManualeCassa> = new Map(),
+): string {
+  const p = chiave.split("|");
+  const giorno = (iso: string | undefined) =>
+    iso && iso.length >= 10 && iso.charAt(4) === "-" ? ddmm(iso) : (iso ?? "");
+  const mese = (m: string | undefined) =>
+    m && m.length === 7 && m.charAt(4) === "-" ? etichettaMeseCassa(m) : (m ?? "");
+  switch (p[0]) {
+    case "man":
+      return manuali.get(p[1] ?? "")?.descrizione ?? "riga a mano";
+    case "pasg":
+      return p[1] ?? chiave;
+    case "pstima":
+      return `${p[1] ?? ""} · stima del ${giorno(p[2])}`;
+    case "attc":
+      return p[3] ? `${p[2] ?? ""} · scad. ${giorno(p[3])}` : (p[2] ?? chiave);
+    case "attf":
+      return `fattura ${p.slice(1).join("|")}`;
+    case "stip":
+    case "stipa":
+      return `Stipendi ${p[2] ?? ""} · ${mese(p[1])}`;
+    case "tfr":
+      return `TFR ${p[2] ?? ""} · ${mese(p[1])}`;
+    case "fiscg":
+      return `${(p[2] ?? "fiscale").replace(/^./, (c) => c.toUpperCase())} · ${mese(p[1])}`;
+    case "fiscv":
+      return `Fiscale · ${[p[1], p[3]].filter(Boolean).join(" ")} · ${giorno(p[4])}`;
+    case "pagb":
+      return `pagamento in banca · ${p.slice(1).join("|")}`;
+    case "incb":
+      return `accredito in banca · ${p.slice(1).join("|")}`;
+    case "comp":
+      return `compensazione · ${p[2] ?? p[1] ?? ""}`;
+    default:
+      return chiave;
+  }
+}
+
+/** La riga a cui appartiene una chiave, senza quello che cambia da solo col
+ *  calendario: il mese delle entrate attese e la colonna automatica delle
+ *  uscite. Serve a non registrare come modifica una decisione che ha solo
+ *  cambiato chiave (vedi `riportaStatiCassa` e il riporto delle uscite). */
+function identitaRigaCassa(chiave: string): string {
+  if (chiave.startsWith("attc|") && chiave.charAt(12) === "|") return `attc|${chiave.slice(13)}`;
+  if (chiave.startsWith("pasg|")) {
+    const p = chiave.split("|");
+    while (p.length > 2 && ["ora", "prossimi", "oltre", "add"].includes(p[p.length - 1])) p.pop();
+    return p.join("|");
+  }
+  return chiave;
+}
+
+/** Le righe di registro di un salvataggio: tutto quello che è cambiato tra il
+ *  foglio di prima e quello di dopo. Le più importanti (importi e colonne)
+ *  vengono per prime. */
+export function registraModificheCassa(
+  prima: CassaDb,
+  dopo: CassaDb,
+  etichette: Readonly<Record<string, EtichettaRigaCassa>>,
+  chi: string,
+  quando: string,
+): VoceRegistroCassa[] {
+  const manuali = new Map<string, RigaManualeCassa>();
+  for (const m of prima.manuali ?? []) manuali.set(m.id, m);
+  for (const m of dopo.manuali ?? []) manuali.set(m.id, m);
+  const nomeDi = (k: string) =>
+    testoReg(etichette[k]?.n) || testoReg(nomeDaChiaveCassa(k, manuali)) || k;
+  const voce = (
+    riga: string,
+    cosa: CosaRegistroCassa,
+    p?: string,
+    d?: string,
+    col?: string,
+  ): VoceRegistroCassa => {
+    const v: VoceRegistroCassa = { il: quando, da: chi, riga, cosa };
+    if (p) v.prima = p;
+    if (d) v.dopo = d;
+    if (col) v.col = col;
+    return v;
+  };
+  const out: VoceRegistroCassa[] = [];
+
+  // --- stati delle righe -----------------------------------------------------
+  type Mossa = {
+    id: string;
+    campo: string;
+    va: string;
+    vb: string;
+    k: string;
+    v: VoceRegistroCassa;
+  };
+  const mosse: Mossa[] = [];
+  const meseVero = quando.slice(0, 7);
+  const statiPrima = prima.stati ?? {};
+  const statiDopo = dopo.stati ?? {};
+  for (const k of new Set([...Object.keys(statiPrima), ...Object.keys(statiDopo)])) {
+    const a = statiPrima[k] ?? {};
+    const b = statiDopo[k] ?? {};
+    const id = identitaRigaCassa(k);
+    const riga = nomeDi(k);
+    const et = etichette[k];
+    const mossa = (campo: string, va: string, vb: string, v: VoceRegistroCassa) =>
+      mosse.push({ id, campo, va, vb, k, v });
+    if ((a.i ?? null) !== (b.i ?? null)) {
+      const calc = `=${numReg(et?.i)}`;
+      mossa(
+        "i",
+        numReg(a.i),
+        numReg(b.i),
+        voce(riga, "importo", a.i != null ? numReg(a.i) : calc, b.i != null ? numReg(b.i) : calc),
+      );
+    }
+    if ((a.b ?? "") !== (b.b ?? "")) {
+      const auto = `=${et?.c ?? ""}`;
+      mossa("b", a.b ?? "", b.b ?? "", voce(riga, "colonna", a.b ?? auto, b.b ?? auto));
+    }
+    if (Boolean(a.s) !== Boolean(b.s))
+      mossa(
+        "s",
+        a.s ? "1" : "",
+        b.s ? "1" : "",
+        voce(riga, "standby", a.s ? "1" : "", b.s ? "1" : ""),
+      );
+    if (Boolean(a.x) !== Boolean(b.x)) {
+      const cosa: CosaRegistroCassa =
+        k.startsWith("pagb|") || k.startsWith("incb|")
+          ? b.x
+            ? "aggancioNo"
+            : "aggancioSi"
+          : k.startsWith("comp|")
+            ? b.x
+              ? "compensazioneNo"
+              : "compensazioneSi"
+            : b.x
+              ? "tolta"
+              : "rimessa";
+      // L'importo della riga: "prima" se esce dal foglio, "dopo" se ci entra.
+      const imp = numReg(et?.i);
+      mossa(
+        "x",
+        a.x ? "1" : "",
+        b.x ? "1" : "",
+        cosa === "tolta" ? voce(riga, cosa, imp) : voce(riga, cosa, undefined, imp),
+      );
+    }
+    if ((a.n ?? "") !== (b.n ?? ""))
+      mossa("n", a.n ?? "", b.n ?? "", voce(riga, "nota", testoReg(a.n), testoReg(b.n)));
+    if ((a.d ?? "") !== (b.d ?? ""))
+      mossa("d", a.d ?? "", b.d ?? "", voce(riga, "data", a.d ?? "", b.d ?? ""));
+    if ((a.p ?? "") !== (b.p ?? ""))
+      mossa("p", a.p ?? "", b.p ?? "", voce(riga, "priorita", a.p ?? "", b.p ?? ""));
+  }
+  // Una decisione che ha solo cambiato chiave (stessa riga, stesso valore:
+  // tolta da una chiave e comparsa su un'altra) non è una modifica.
+  const spente = new Set<Mossa>();
+  for (const m of mosse) {
+    if (spente.has(m) || !m.va || m.vb) continue;
+    const gemella = mosse.find(
+      (x) =>
+        !spente.has(x) && x !== m && x.id === m.id && x.campo === m.campo && !x.va && x.vb === m.va,
+    );
+    if (gemella) {
+      spente.add(m);
+      spente.add(gemella);
+    }
+  }
+  // Stessa riga, chiave cambiata e valore cambiato (lo Standby riportato da
+  // un'altra colonna che diventa Standby 2): una riga sola, dal vecchio al
+  // nuovo valore, non una che toglie e una che mette.
+  for (const m of mosse) {
+    if (spente.has(m) || !m.va || m.vb || m.campo === "x" || m.campo === "s") continue;
+    const nuova = mosse.find(
+      (x) =>
+        !spente.has(x) &&
+        x.k !== m.k &&
+        x.id === m.id &&
+        x.campo === m.campo &&
+        !x.va &&
+        Boolean(x.vb),
+    );
+    if (!nuova) continue;
+    if (m.v.prima) nuova.v.prima = m.v.prima;
+    spente.add(m);
+  }
+  for (const m of mosse) {
+    if (spente.has(m)) continue;
+    // Al cambio di mese l'importo scritto a mano e il "nascondi" delle entrate
+    // attese non si riportano (vedi `riportaStatiCassa`): cadono da soli.
+    if (
+      m.k.startsWith("attc|") &&
+      m.k.slice(5, 12) < meseVero &&
+      (m.campo === "i" || m.campo === "x") &&
+      !m.vb
+    )
+      continue;
+    out.push(m.v);
+  }
+
+  // --- righe scritte a mano --------------------------------------------------
+  const pm = new Map((prima.manuali ?? []).map((m) => [m.id, m]));
+  const dm = new Map((dopo.manuali ?? []).map((m) => [m.id, m]));
+  for (const [id, m] of dm) {
+    const v = pm.get(id);
+    const riga = testoReg(m.descrizione) || "riga a mano";
+    if (!v) {
+      out.push(
+        voce(riga, "aggiunta", undefined, numReg(m.importo), m.entrata ? "entrata" : m.secchio),
+      );
+      continue;
+    }
+    if (r2(v.importo) !== r2(m.importo))
+      out.push(voce(riga, "importo", numReg(v.importo), numReg(m.importo)));
+    // Le entrate scritte a mano non hanno colonna: stanno tra le entranti.
+    if (!m.entrata && v.secchio !== m.secchio)
+      out.push(voce(riga, "colonna", v.secchio, m.secchio));
+    if (v.data !== m.data) out.push(voce(riga, "data", v.data, m.data));
+    if (v.descrizione !== m.descrizione)
+      out.push(voce(riga, "nome", testoReg(v.descrizione), testoReg(m.descrizione)));
+    if ((v.nota ?? "") !== (m.nota ?? ""))
+      out.push(voce(riga, "nota", testoReg(v.nota), testoReg(m.nota)));
+    if ((v.p ?? "") !== (m.p ?? "")) out.push(voce(riga, "priorita", v.p ?? "", m.p ?? ""));
+    if (Boolean(v.ricorrente) !== Boolean(m.ricorrente))
+      out.push(voce(riga, "ogniMese", v.ricorrente ? "1" : "", m.ricorrente ? "1" : ""));
+  }
+  for (const [id, m] of pm)
+    if (!dm.has(id))
+      out.push(
+        voce(
+          testoReg(m.descrizione) || "riga a mano",
+          "eliminata",
+          numReg(m.importo),
+          undefined,
+          m.entrata ? "entrata" : m.secchio,
+        ),
+      );
+
+  // --- fotografie, saldo, acconti, "Entra ora", periodo ----------------------
+  const fotoPrima = new Set((prima.fotografie ?? []).map((f) => f.id));
+  const fotoDopo = new Set((dopo.fotografie ?? []).map((f) => f.id));
+  let fotoNuova = false;
+  for (const f of dopo.fotografie ?? [])
+    if (!fotoPrima.has(f.id)) {
+      fotoNuova = true;
+      out.push(voce(`Fotografia del ${ddmm(f.data)}`, "fotoSalvata"));
+    }
+  for (const f of prima.fotografie ?? [])
+    if (!fotoDopo.has(f.id)) out.push(voce(`Fotografia del ${ddmm(f.data)}`, "fotoEliminata"));
+  // Salvando una fotografia il saldo del momento viene scritto da solo.
+  const sp = prima.saldoManuale?.importo;
+  const sd = dopo.saldoManuale?.importo;
+  if (
+    !fotoNuova &&
+    (sp ?? null) !== (sd ?? null) &&
+    (sp == null || sd == null || r2(sp) !== r2(sd))
+  )
+    out.push(voce("Saldo banca scritto a mano", "importo", numReg(sp), numReg(sd)));
+  const mesiAcc = new Set([
+    ...Object.keys(prima.acconti ?? {}),
+    ...Object.keys(dopo.acconti ?? {}),
+  ]);
+  for (const m of mesiAcc) {
+    const a = prima.acconti?.[m];
+    const b = dopo.acconti?.[m];
+    if (r2(a ?? 0) !== r2(b ?? 0))
+      out.push(
+        voce(`Acconti già in banca · ${etichettaMeseCassa(m)}`, "importo", numReg(a), numReg(b)),
+      );
+  }
+  const chiaviAcc = new Set([
+    ...Object.keys(prima.accordi ?? {}),
+    ...Object.keys(dopo.accordi ?? {}),
+  ]);
+  for (const k of chiaviAcc) {
+    const a = prima.accordi?.[k];
+    const b = dopo.accordi?.[k];
+    if ((a ?? null) === (b ?? null) || (a != null && b != null && r2(a) === r2(b))) continue;
+    out.push(voce(testoReg(etichette[`acc|${k}`]?.n) || k, "entraOra", numReg(a), numReg(b)));
+  }
+  if ((prima.giornoLimite ?? 5) !== (dopo.giornoLimite ?? 5))
+    out.push(
+      voce(
+        "Periodo dopo la fine del mese",
+        "periodo",
+        `1-${prima.giornoLimite ?? 5}`,
+        `1-${dopo.giornoLimite ?? 5}`,
+      ),
+    );
+
+  // Importi e colonne per primi; un salvataggio enorme non riempie il registro.
+  const PESO: Partial<Record<CosaRegistroCassa, number>> = {
+    importo: 0,
+    entraOra: 0,
+    colonna: 1,
+    standby: 1,
+    aggiunta: 1,
+    eliminata: 1,
+    tolta: 1,
+    rimessa: 1,
+  };
+  const ordinate = out
+    .map((v, i) => ({ v, i }))
+    .sort((a, b) => (PESO[a.v.cosa] ?? 2) - (PESO[b.v.cosa] ?? 2) || a.i - b.i)
+    .map((x) => x.v);
+  if (ordinate.length <= REGISTRO_PER_SALVATAGGIO) return ordinate;
+  const resto = ordinate.length - (REGISTRO_PER_SALVATAGGIO - 1);
+  return [
+    ...ordinate.slice(0, REGISTRO_PER_SALVATAGGIO - 1),
+    voce("…", "altre", undefined, String(resto)),
+  ];
 }

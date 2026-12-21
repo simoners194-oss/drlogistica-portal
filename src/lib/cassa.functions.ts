@@ -7,6 +7,7 @@ import { haVistaDirezione } from "./richieste-logic";
 import { loadCassaDb, salvaCassaDb } from "./cassa.server";
 import type {
   CassaDb,
+  EtichettaRigaCassa,
   PrioritaCassa,
   RigaManualeCassa,
   SecchioCassa,
@@ -145,14 +146,37 @@ function validaDb(input: unknown): CassaDb {
   };
 }
 
+/** Le etichette che la pagina manda per il registro delle modifiche: solo
+ *  testo e numeri, tagliati. Non decidono nulla: danno un nome alle righe. */
+function validaEtichette(input: unknown): Record<string, EtichettaRigaCassa> {
+  const out: Record<string, EtichettaRigaCassa> = {};
+  if (!input || typeof input !== "object") return out;
+  for (const [k, v] of Object.entries(input as Record<string, unknown>).slice(0, 400)) {
+    if (!k || k.length > 300 || !v || typeof v !== "object") continue;
+    const e = v as Partial<EtichettaRigaCassa>;
+    const n = testo(e.n, 140);
+    if (!n) continue;
+    const et: EtichettaRigaCassa = { n };
+    const i = Number(e.i);
+    if (e.i != null && Number.isFinite(i) && Math.abs(i) <= 1e10) et.i = Math.round(i * 100) / 100;
+    const c = testo(e.c, 12);
+    if (c) et.c = c;
+    out[k] = et;
+  }
+  return out;
+}
+
 export const spCassaGet = createServerFn({ method: "GET" }).handler(async (): Promise<CassaDb> => {
   await utenteCassa();
   return loadCassaDb();
 });
 
 export const spCassaSalva = createServerFn({ method: "POST" })
-  .inputValidator((input: { db: CassaDb }) => ({ db: validaDb(input?.db) }))
+  .inputValidator((input: { db: CassaDb; etichette?: Record<string, EtichettaRigaCassa> }) => ({
+    db: validaDb(input?.db),
+    etichette: validaEtichette(input?.etichette),
+  }))
   .handler(async ({ data }): Promise<CassaDb> => {
     const me = await utenteCassa();
-    return salvaCassaDb(data.db, `${me.nome} ${me.cognome}`.trim() || me.id);
+    return salvaCassaDb(data.db, `${me.nome} ${me.cognome}`.trim() || me.id, data.etichette);
   });

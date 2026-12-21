@@ -36,6 +36,47 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.131.0",
+    date: "2026-12-21",
+    entries: [
+      {
+        title: "Cassa proprietà: il registro delle modifiche",
+        description:
+          "Sotto il foglio c'è la riga \"Registro modifiche\". Aperta, mostra una riga per ogni cosa cambiata, dalla più recente: quando, chi, quale riga, che cosa, com'era prima e com'è dopo. Entrano gli importi corretti a mano, gli spostamenti di colonna, le note, le righe a mano aggiunte o eliminate, le righe tolte dal foglio, gli acconti, il saldo scritto a mano e il periodo. Lo scrive il server a ogni salvataggio e nessuno lo può ritoccare. Parte da oggi: le modifiche di prima non ci sono.",
+        tag: "feature",
+        audience: "direzione",
+      },
+      {
+        title: "Cassa proprietà: la stima dice quando arriva l'addebito",
+        description:
+          "Le righe di stima dei carburanti dicevano solo \"fattura attesa il 15\" e sono state scambiate per il RID appena passato. Ora accanto al nome si legge quando è previsto l'addebito e qual è l'ultimo che la banca ha già preso da quel fornitore, con data e importo.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+      {
+        title: "Cassa proprietà: passato il giorno della stima, la stima va a zero",
+        description:
+          "La stima di una fattura ricorrente vale fino al giorno in cui la fattura è attesa. Dal giorno dopo esce dal foglio da sola, senza azzerarla a mano. Quando arriva la fattura vera entra lei, con la sua scadenza.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+      {
+        title: "Cassa proprietà: RID e RiBa di fine mese restano nel mese",
+        description:
+          "Una RiBa o un RID che scadono l'ultimo giorno del mese finivano nel periodo dei primi giorni del mese dopo, come i bonifici. La banca però li prende il giorno scritto: ora stanno tra le Uscite del mese. Al 21/12/2026 erano sei fornitori con addebito al 31/12, 10.280,72 in tutto. Per i bonifici di fine mese non cambia nulla.",
+        tag: "fix",
+        audience: "direzione",
+      },
+      {
+        title: "Cassa proprietà: riconosciuti in banca gli addebiti di Eni, TIM e CON.S.A.T.",
+        description:
+          'Tre addebiti passavano in banca ma le fatture restavano tra le uscite, perché la banca scrive il nome in un altro modo: "Eni Spa" per le fatture di Enilive, un nome di tre lettere per TIM, la sigla coi punti per CON.S.A.T. Ora vengono riconosciuti, sempre con l\'importo uguale al centesimo, nella Cassa e nella pagina "Da correggere su Aruba". Quello che veniva riconosciuto prima resta riconosciuto.',
+        tag: "fix",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.130.1",
     date: "2026-12-18",
     entries: [

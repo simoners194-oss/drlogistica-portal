@@ -65,6 +65,14 @@ const FORME = new Set([
   "ditta",
   "benefit",
 ]);
+/** NOMI CHE LA BANCA SCRIVE IN UN ALTRO MODO (1.131.0, Simone 18/12/2026:
+ *  "mi dicono che i rid che sono passati non erano aggiornati"). L'addebito
+ *  dei carburanti arriva come "Eni Spa - Eni Regolamento Monetario", le
+ *  fatture sono di "ENILIVE SPA": stessa casa, nome diverso. La parola a
+ *  sinistra si legge come quella a destra. */
+const ALIAS_PAROLE: Readonly<Record<string, string>> = {
+  enilive: "eni",
+};
 const VUOTE = new Set([
   "del",
   "dei",
@@ -82,24 +90,84 @@ const VUOTE = new Set([
   "gruppo",
 ]);
 
+/** LE SIGLE COI PUNTI (1.131.0). "con.s.a.t." letta lettera per lettera si
+ *  perdeva, e di "CON.S.A.T. CONSORZIO SERVIZI AL TRASPORTO" restava solo
+ *  "consorzio": troppo poco per riconoscere l'addebito "con.s.a.t. consorzio
+ *  ser". Letta come una parola sola ("consat") il nome torna. Questa lettura
+ *  si AGGIUNGE a quella di sempre e non la sostituisce: un nome che la banca
+ *  scrive senza punti ("be ca logistic") continua a combaciare come prima. */
+const SIGLA_COI_PUNTI = /(^|[^a-z0-9])((?:[a-z0-9]{1,3}\.){2,}[a-z0-9]{0,3})(?![a-z0-9])/g;
+
+const senzaAccenti = (nome: string): string =>
+  (nome ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+const conta = (w: string): boolean => w.length > 2 && !FORME.has(w) && !VUOTE.has(w);
+
 /** Le parole che contano nel nome di una controparte: minuscole, senza
  *  accenti, senza forma societaria né parole vuote, almeno tre lettere. */
 export function paroleControparte(nome: string): string[] {
-  return (nome ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+  return senzaAccenti(nome)
     .replace(/[^a-z0-9]+/g, " ")
     .split(" ")
-    .filter((w) => w.length > 2 && !FORME.has(w) && !VUOTE.has(w));
+    .filter(conta);
+}
+
+/** Tutte le parole del nome, nell'ordine, con le sigle coi punti riunite
+ *  ("con.s.a.t." = "consat", "s.p.a." = "spa") e i nomi che la banca scrive
+ *  in un altro modo ("enilive" = "eni"). Forme societarie comprese. */
+function paroleRiunite(nome: string): string[] {
+  return senzaAccenti(nome)
+    .replace(SIGLA_COI_PUNTI, (_tutto, prima: string, sigla: string) => {
+      // La forma societaria attaccata alla sigla resta una parola a sé:
+      // "s.v.a.r.sas" = "svar" + "sas".
+      const pezzi = sigla.split(".");
+      const coda = pezzi[pezzi.length - 1];
+      return coda && FORME.has(coda)
+        ? `${prima}${pezzi.slice(0, -1).join("")} ${coda}`
+        : `${prima}${pezzi.join("")}`;
+    })
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => ALIAS_PAROLE[w] ?? w);
+}
+
+/** Come `paroleControparte`, con le sigle riunite e i nomi della banca. */
+export function paroleConSigle(nome: string): string[] {
+  return paroleRiunite(nome).filter(conta);
+}
+
+/** Il nome vero e proprio: le parole che contano fino alla forma societaria
+ *  ("eni spa eni regolamento monetario" = "eni"; "park hotel srl" = "park",
+ *  "hotel"). Senza forma societaria, tutte. */
+export function nomeProprio(nome: string): string[] {
+  const out: string[] = [];
+  for (const w of paroleRiunite(nome)) {
+    if (FORME.has(w)) break;
+    if (conta(w)) out.push(w);
+  }
+  return out;
 }
 
 /** Vero se i due nomi indicano la stessa controparte. Il più corto dei due
  *  deve stare (quasi) tutto dentro l'altro; la banca tronca i nomi, quindi
  *  l'ultima parola può essere mozza. Un nome di una parola sola vale solo se
- *  è lunga almeno cinque lettere ("polidir", non "bin"). */
-export function stessaControparte(a: string, b: string): boolean {
-  return stesseParole(paroleControparte(a), paroleControparte(b));
+ *  è lunga almeno cinque lettere ("polidir", non "bin").
+ *  1.131.0: vale anche la lettura con le sigle riunite (vedi sopra).
+ *  `cortoAmmesso`: dove c'è un secondo controllo (l'importo al centesimo
+ *  delle uscite) vale anche il nome corto, ma solo se è TUTTO il nome da una
+ *  parte e dall'altra: "TIM SPA" con "tim spa", "ENILIVE SPA" con "eni spa
+ *  eni regolamento monetario". "PARK SRL" con "park hotel srl" no, e una
+ *  parola corta dentro una causale nemmeno. */
+export function stessaControparte(a: string, b: string, cortoAmmesso = false): boolean {
+  if (stesseParole(paroleControparte(a), paroleControparte(b))) return true;
+  if (stesseParole(paroleConSigle(a), paroleConSigle(b))) return true;
+  if (!cortoAmmesso) return false;
+  const A = nomeProprio(a);
+  const B = nomeProprio(b);
+  return A.length === 1 && B.length === 1 && A[0] === B[0];
 }
 
 /** Come `stessaControparte`, sulle parole già estratte (per i confronti in
@@ -170,7 +238,9 @@ export function agganciaPagamenti(
     const k = `${m.nome}\u0001${m.desc}\u0001${nome}`;
     let v = memo.get(k);
     if (v == null) {
-      v = stessaControparte(m.nome, nome) || stessaControparte(m.desc, nome);
+      // Il nome corto ("tim", "eni") vale solo sul nome del movimento, mai
+      // dentro la causale: qui c'è poi l'importo al centesimo a confermare.
+      v = stessaControparte(m.nome, nome, true) || stessaControparte(m.desc, nome);
       memo.set(k, v);
     }
     return v;

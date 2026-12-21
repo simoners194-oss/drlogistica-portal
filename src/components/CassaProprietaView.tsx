@@ -13,7 +13,9 @@ import {
   CalendarDays,
   Camera,
   Download,
+  ChevronDown,
   Filter,
+  History,
   ListTodo,
   Loader2,
   Lock,
@@ -80,6 +82,7 @@ import {
   chiaveSceltaFattura,
   costruisciCassa,
   creaFotografia,
+  etichettaMeseCassa,
   etichettaProssimi,
   etichettaProssimiBreve,
   gruppoDiCliente,
@@ -89,6 +92,8 @@ import {
   stipendiDaPagare,
   tokenGruppi,
   type CassaDb,
+  type CosaRegistroCassa,
+  type EtichettaRigaCassa,
   type FotografiaCassa,
   type GruppoClientiCassa,
   type PosizioneCassa,
@@ -103,6 +108,7 @@ import {
   type VoceAgenda,
   type VoceAgendaVista,
   type VoceDettaglioCassa,
+  type VoceRegistroCassa,
   type AltreSpeseCassa,
 } from "@/lib/cassa-logic";
 
@@ -151,6 +157,8 @@ interface Cella {
   dataScelta: boolean;
   modalita?: string;
   stima?: boolean;
+  /** Stima ad addebito automatico: quando è previsto e l'ultimo in banca. */
+  addebito?: { previsto: string; ultimo?: { data: string; importo: number } };
   /** Per raggruppare le uscite per tipologia o per cliente. */
   tipologia?: string;
   cliente?: string;
@@ -270,6 +278,7 @@ const daRiga = (r: RigaCassa): Cella => ({
   dataScelta: r.dataScelta,
   modalita: r.modalita,
   stima: r.stima,
+  addebito: r.addebito,
   tipologia: r.tipologia,
   cliente: r.cliente,
   promemoria: r.promemoria,
@@ -834,11 +843,71 @@ export function CassaProprietaView({
   ]);
 
   // --- salvataggio: ogni modifica scrive subito il db (piccolo) -------------
+  // REGISTRO DELLE MODIFICHE (1.131.0): chi cambia cosa lo scrive il server,
+  // confrontando il foglio che c'era con quello che arriva. La pagina manda
+  // solo quello che il server non sa: il nome delle righe toccate come si
+  // legge nel foglio, l'importo calcolato e la colonna automatica.
+  const etichettePer = (prossimo: CassaDb): Record<string, EtichettaRigaCassa> => {
+    const out: Record<string, EtichettaRigaCassa> = {};
+    const base = dbSalvato;
+    if (!base) return out;
+    const righe = new Map<string, RigaCassa>();
+    for (const r of [
+      ...(esito?.righe ?? []),
+      ...(esito?.oltre ?? []),
+      ...(esito?.future ?? []),
+      ...(esito?.addebitate ?? []),
+    ])
+      righe.set(r.chiave, r);
+    const mese = oggi.slice(0, 7);
+    const diversi = (a: unknown, b: unknown) =>
+      JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+    for (const k of new Set([...Object.keys(base.stati), ...Object.keys(prossimo.stati)])) {
+      if (!diversi(base.stati[k], prossimo.stati[k])) continue;
+      const r =
+        righe.get(k) ??
+        (k.startsWith("attc|") && k.charAt(12) === "|"
+          ? righe.get(`attc|${mese}|${k.slice(13)}`)
+          : undefined);
+      if (r) {
+        out[k] = { n: nomeRegistro(r), i: r.importoOrigine, c: r.secchioAuto };
+      } else if (k.startsWith("pagb|")) {
+        const p = esito?.pagateInBanca.find((x) => x.nomeFile === k.slice(5));
+        if (p)
+          out[k] = {
+            n: `${p.fornitore} ${p.numero} · pagamento del ${ddmm(p.data)}`,
+            i: p.importo,
+          };
+      } else if (k.startsWith("incb|")) {
+        const p = esito?.incassateInBanca.find((x) => x.chiave === k.slice(5));
+        if (p) out[k] = { n: `${p.cliente} · accredito del ${ddmm(p.data)}`, i: p.scalato };
+      } else if (k.startsWith("attf|")) {
+        const f = attive.find((x) => x.f.nomeFile === k.slice(5));
+        if (f) out[k] = { n: `${f.f.cliente} ${f.f.numero}`, i: f.f.totale };
+      } else if (k.startsWith("comp|")) {
+        const c = esito?.compensazioni.find((x) => x.chiave === k);
+        if (c) out[k] = { n: `${c.fornitore} · compensazione`, i: c.importo };
+      }
+    }
+    for (const k of new Set([
+      ...Object.keys(base.accordi ?? {}),
+      ...Object.keys(prossimo.accordi ?? {}),
+    ])) {
+      if (!diversi(base.accordi?.[k], prossimo.accordi?.[k])) continue;
+      const p = esito?.posizioni.find((x) => x.chiave === k);
+      if (p) out[`acc|${k}`] = { n: `${p.nome} · Entra ora` };
+    }
+    return out;
+  };
   const salva = async (prossimo: CassaDb) => {
+    const etichette = etichettePer(prossimo);
     setDb(prossimo);
     setSalvando(true);
     try {
-      const saved = await spCassaSalva({ data: { db: prossimo } });
+      // Il registro lo tiene il server: non serve rimandarglielo.
+      const saved = await spCassaSalva({
+        data: { db: { ...prossimo, registro: undefined }, etichette },
+      });
       setDb(saved);
     } catch (e) {
       toast.error(t("cpr.errSalva"), { description: e instanceof Error ? e.message : String(e) });
@@ -1780,6 +1849,16 @@ export function CassaProprietaView({
             {t("cpr.legendaAuto")}
           </span>
         </div>
+        {/* Registro delle modifiche (1.131.0): chi ha cambiato cosa. */}
+        {!foto && !tv && (
+          <RegistroCassa
+            voci={db.registro ?? []}
+            ultimoIl={db.aggiornatoIl}
+            ultimoDa={db.aggiornatoDa}
+            colProssimi={etichettaProssimiBreve(limiteVista)}
+            t={t}
+          />
+        )}
         {/* Linguette come i fogli di Excel */}
         <div className="flex flex-wrap items-center gap-1 border-t border-border bg-muted/50 px-3 pt-1.5 pb-2 text-[12px]">
           <button
@@ -3060,6 +3139,20 @@ export function Foglio({
                                 {t("cpr.stima")}
                               </span>
                             )}
+                            {/* Stima ad addebito automatico (1.131.0): quando è
+                                previsto e l'ultimo che la banca ha già preso,
+                                per non scambiarla col RID appena passato. */}
+                            {u.tipo === "passiva" && u.stima && u.addebito && (
+                              <span
+                                className="shrink-0 truncate text-[10.5px] text-muted-foreground"
+                                title={u.dettaglio}
+                              >
+                                {t("cpr.addebitoPrevisto")} {ddmm(u.addebito.previsto)}
+                                {u.addebito.ultimo
+                                  ? ` · ${t("cpr.ultimoAddebito")} ${ddmm(u.addebito.ultimo.data)}: ${fmt(u.addebito.ultimo.importo)}`
+                                  : ""}
+                              </span>
+                            )}
                             {(u.tipo === "stipendi" ||
                               u.tipo === "fisso" ||
                               u.tipo === "altre" ||
@@ -4203,6 +4296,269 @@ function AgendaBox({
 }
 
 /** Come sono state scelte le fatture di un incasso riconosciuto dalla banca. */
+/** Il nome di una riga come va scritto nel registro delle modifiche. */
+function nomeRegistro(r: RigaCassa): string {
+  const nome = r.controparte;
+  if (r.tipo === "stipendi")
+    return `${nome} · ${r.descrizione.replace(/^stima · /, "").split(" · ")[0]}`;
+  if (r.tipo === "attiva") return `${nome} · scad. ${ddmm(r.scadenza)}`;
+  if (r.tipo === "passiva" && r.stima) return `${nome} · stima`;
+  if (r.tipo === "fiscale" && r.chiave.startsWith("fiscg|")) {
+    const mese = r.chiave.split("|")[1] ?? "";
+    return /^\d{4}-\d{2}$/.test(mese) ? `${nome} · ${etichettaMeseCassa(mese)}` : nome;
+  }
+  return nome;
+}
+
+const COSA_REGISTRO = {
+  importo: "cpr.regImporto",
+  colonna: "cpr.regColonna",
+  standby: "cpr.regStandby",
+  nota: "cpr.regNota",
+  nome: "cpr.regNome",
+  data: "cpr.regData",
+  priorita: "cpr.regPriorita",
+  tolta: "cpr.regTolta",
+  rimessa: "cpr.regRimessa",
+  aggiunta: "cpr.regAggiunta",
+  eliminata: "cpr.regEliminata",
+  ogniMese: "cpr.regOgniMese",
+  aggancioNo: "cpr.regAggancioNo",
+  aggancioSi: "cpr.regAggancioSi",
+  compensazioneNo: "cpr.regCompNo",
+  compensazioneSi: "cpr.regCompSi",
+  entraOra: "cpr.regEntraOra",
+  periodo: "cpr.regPeriodo",
+  fotoSalvata: "cpr.regFotoSalvata",
+  fotoEliminata: "cpr.regFotoEliminata",
+  altre: "cpr.regAltre",
+} as const satisfies Record<CosaRegistroCassa, string>;
+const COLONNA_REGISTRO = {
+  ora: "cpr.regColOra",
+  prossimi: "cpr.regColProssimi",
+  standby: "cpr.regColStandby",
+  standby2: "cpr.regColStandby2",
+  entrata: "cpr.regColEntrata",
+} as const;
+const PRIORITA_REGISTRO = {
+  h: "cpr.regPrioAlta",
+  m: "cpr.regPrioMedia",
+  l: "cpr.regPrioBassa",
+} as const;
+/** Le cose che nel registro portano un importo. */
+const REGISTRO_IMPORTI: ReadonlySet<CosaRegistroCassa> = new Set<CosaRegistroCassa>([
+  "importo",
+  "entraOra",
+  "tolta",
+  "rimessa",
+  "aggiunta",
+  "eliminata",
+  "aggancioNo",
+  "aggancioSi",
+  "compensazioneNo",
+  "compensazioneSi",
+]);
+
+/** Un valore del registro, scritto come si legge nel foglio. */
+function colonnaRegistro(codice: string, colProssimi: string, t: TFn): string {
+  if (codice === "prossimi" && colProssimi) return colProssimi;
+  return codice in COLONNA_REGISTRO
+    ? t(COLONNA_REGISTRO[codice as keyof typeof COLONNA_REGISTRO])
+    : codice;
+}
+function valoreRegistro(
+  cosa: CosaRegistroCassa,
+  v: string | undefined,
+  colProssimi: string,
+  t: TFn,
+): string {
+  const colonna = (codice: string) => colonnaRegistro(codice, colProssimi, t);
+  if (REGISTRO_IMPORTI.has(cosa)) {
+    if (!v) return cosa === "entraOra" ? t("cpr.regNessuno") : "";
+    if (v.startsWith("=")) {
+      const n = Number(v.slice(1));
+      return v.length > 1 && Number.isFinite(n)
+        ? `${fmt(n)} · ${t("cpr.regCalcolato")}`
+        : t("cpr.regCalcolato");
+    }
+    const n = Number(v);
+    return Number.isFinite(n) ? fmt(n) : v;
+  }
+  if (cosa === "colonna") {
+    if (!v) return "";
+    if (!v.startsWith("=")) return colonna(v);
+    const auto = v.slice(1);
+    return auto ? `${colonna(auto)} · ${t("cpr.regAutomatica")}` : t("cpr.regAutomatica");
+  }
+  if (cosa === "standby") return v ? t("cpr.regColStandby2") : t("cpr.regEntranti");
+  if (cosa === "data") return v ? ddmmyy(v) : "";
+  if (cosa === "priorita")
+    return v && v in PRIORITA_REGISTRO
+      ? t(PRIORITA_REGISTRO[v as keyof typeof PRIORITA_REGISTRO])
+      : "";
+  if (cosa === "ogniMese") return v ? t("cpr.regSi") : t("cpr.regNo");
+  return v ?? "";
+}
+
+const quandoRegistro = (iso: string | undefined): string => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ""
+    : d.toLocaleString("it-IT", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+};
+
+/** REGISTRO DELLE MODIFICHE (1.131.0, Simone 18/12/2026): chi ha cambiato
+ *  cosa sul foglio, dalla più recente. Chiuso è una riga sola con l'ultimo
+ *  salvataggio; aperto è una tabella, un blocco per salvataggio. */
+function RegistroCassa({
+  voci,
+  ultimoIl,
+  ultimoDa,
+  colProssimi,
+  t,
+}: {
+  voci: readonly VoceRegistroCassa[];
+  ultimoIl?: string;
+  ultimoDa?: string;
+  /** Il nome della colonna del periodo dopo, come nel foglio ("1-15 gen"). */
+  colProssimi: string;
+  t: TFn;
+}) {
+  const [aperto, setAperto] = useState(false);
+  const [tutte, setTutte] = useState(false);
+  const [cerca, setCerca] = useState("");
+  const filtrate = useMemo(() => {
+    const q = cerca.trim().toLowerCase();
+    return q ? voci.filter((v) => `${v.riga} ${v.da}`.toLowerCase().includes(q)) : [...voci];
+  }, [voci, cerca]);
+  const LIMITE = 80;
+  const mostrate = tutte ? filtrate : filtrate.slice(0, LIMITE);
+  // Un blocco per salvataggio: stessa ora e stessa persona.
+  let blocco = 0;
+  const righe = mostrate.map((v, i) => {
+    const prec = mostrate[i - 1];
+    const nuovo = !prec || prec.il !== v.il || prec.da !== v.da;
+    if (nuovo) blocco++;
+    return { v, nuovo, pari: blocco % 2 === 0 };
+  });
+  return (
+    <div className="no-print border-t border-border">
+      <button
+        type="button"
+        onClick={() => setAperto((a) => !a)}
+        aria-expanded={aperto}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] hover:bg-muted/50"
+      >
+        <History className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+        <span className="font-semibold text-foreground">{t("cpr.registro")}</span>
+        <span className="rounded-full bg-indigo-100 px-1.5 text-[10.5px] font-bold tabular-nums text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-200">
+          {voci.length}
+        </span>
+        {ultimoIl && (
+          <span className="truncate text-muted-foreground">
+            {t("cpr.regUltimo")} {quandoRegistro(ultimoIl)}
+            {ultimoDa ? ` · ${ultimoDa}` : ""}
+          </span>
+        )}
+        <ChevronDown
+          className={`ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${aperto ? "rotate-180" : ""}`}
+        />
+      </button>
+      {aperto && (
+        <div className="px-3 pb-3">
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <input
+              value={cerca}
+              onChange={(e) => setCerca(e.target.value)}
+              placeholder={t("cpr.regCerca")}
+              className={`${inputCls} w-64 text-[12.5px]`}
+            />
+            <span className="text-[11px] text-muted-foreground">{t("cpr.regSpiega")}</span>
+          </div>
+          {voci.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border px-3 py-4 text-[12.5px] text-muted-foreground">
+              {t("cpr.regVuoto")}
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <table className="w-full min-w-[860px] border-collapse text-[12.5px]">
+                <thead>
+                  <tr className="bg-indigo-700 text-left text-[10.5px] uppercase tracking-wider text-white">
+                    <th className="px-3 py-1.5 font-semibold">{t("cpr.regQuando")}</th>
+                    <th className="px-3 py-1.5 font-semibold">{t("cpr.regChi")}</th>
+                    <th className="px-3 py-1.5 font-semibold">{t("cpr.regRiga")}</th>
+                    <th className="px-3 py-1.5 font-semibold">{t("cpr.regCosa")}</th>
+                    <th className="px-3 py-1.5 text-right font-semibold">{t("cpr.regPrima")}</th>
+                    <th className="px-3 py-1.5 text-right font-semibold">{t("cpr.regDopo")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {righe.map(({ v, nuovo, pari }, i) => {
+                    const prima = valoreRegistro(v.cosa, v.prima, colProssimi, t);
+                    const dopo = valoreRegistro(v.cosa, v.dopo, colProssimi, t);
+                    const col = v.col ? colonnaRegistro(v.col, colProssimi, t) : "";
+                    return (
+                      <tr
+                        key={`${v.il}|${i}`}
+                        className={`${pari ? "bg-muted/40" : ""} ${nuovo ? "border-t border-border" : ""}`}
+                      >
+                        <td className="whitespace-nowrap px-3 py-1 tabular-nums text-muted-foreground">
+                          {nuovo ? quandoRegistro(v.il) : ""}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1 font-medium text-foreground">
+                          {nuovo ? v.da : ""}
+                        </td>
+                        <td
+                          className="max-w-[320px] truncate px-3 py-1 text-foreground"
+                          title={v.riga}
+                        >
+                          {v.riga}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1 text-muted-foreground">
+                          {t(COSA_REGISTRO[v.cosa] ?? "cpr.regAltre")}
+                          {col ? ` · ${col}` : ""}
+                        </td>
+                        <td
+                          className="max-w-[240px] truncate px-3 py-1 text-right tabular-nums text-muted-foreground"
+                          title={prima}
+                        >
+                          {prima || "—"}
+                        </td>
+                        <td
+                          className="max-w-[240px] truncate px-3 py-1 text-right font-semibold tabular-nums text-foreground"
+                          title={dopo}
+                        >
+                          {dopo || "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {!tutte && filtrate.length > LIMITE && (
+            <button
+              type="button"
+              onClick={() => setTutte(true)}
+              className="mt-2 text-[12px] text-primary underline decoration-dotted underline-offset-4"
+            >
+              {t("cpr.regTutte")} ({filtrate.length})
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const CRITERIO_INCASSO = {
   importo: "cpr.incPerImporto",
   numero: "cpr.incPerNumero",
