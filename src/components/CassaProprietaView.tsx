@@ -93,11 +93,13 @@ import {
   tokenGruppi,
   type CassaDb,
   type CosaRegistroCassa,
+  type DivisioneRigaCassa,
   type EtichettaRigaCassa,
   type FotografiaCassa,
   type GruppoClientiCassa,
   type PosizioneCassa,
   type PrioritaCassa,
+  type QuoteColonneCassa,
   type RigaCassa,
   type RigaManualeCassa,
   type SceltaFattura,
@@ -188,6 +190,10 @@ interface Cella {
   oltrePeriodo?: boolean;
   /** Quanto è stato tolto per compensazione: la riga mostra già il netto. */
   compensato?: number;
+  /** Parte di una riga divisa a mano tra le colonne (1.132.0). */
+  divisa?: DivisioneRigaCassa;
+  /** Riga divisa ridisegnata su una riga sola: tutte le sue parti. */
+  parti?: Cella[];
 }
 
 /** Vista raggruppata delle uscite (Simone 02/11/2026: "raggruppare le spese
@@ -253,6 +259,43 @@ function raggruppaUscite(uscite: readonly Cella[], per: Raggruppa, t: TFn): Cell
     .sort((a, b) => b.importo - a.importo || a.nome.localeCompare(b.nome, "it"));
 }
 const eGruppo = (c: Cella) => c.chiave.startsWith("grp|");
+/** RIGA DIVISA TRA LE COLONNE (1.132.0, Simone 21/12/2026: "nella stessa riga
+ *  mettere importi da pagare subito, dal 1 al 15, stand by e stand by2, così
+ *  posso suddividerli"). Nei conti la riga è una parte per colonna; nel foglio
+ *  torna una riga sola con un importo in ogni colonna. Nota, priorità e
+ *  divisione stanno sulla chiave della riga intera. */
+const kRiga = (c: Cella) => c.divisa?.base ?? c.chiave;
+function unisciParti(celle: readonly Cella[]): Cella[] {
+  const out: Cella[] = [];
+  const dove = new Map<string, number>();
+  for (const c of celle) {
+    const base = c.divisa?.base;
+    if (!base) {
+      out.push(c);
+      continue;
+    }
+    const i = dove.get(base);
+    if (i == null) {
+      dove.set(base, out.length);
+      out.push({ ...c, chiave: base, parti: [c] });
+    } else out[i] = { ...out[i], parti: [...(out[i].parti ?? []), c] };
+  }
+  return out.map((c) => {
+    // Dalla fotografia arrivano solo le parti: totale e divisione si rifanno.
+    if (!c.parti || !c.divisa || c.divisa.totale > 0) return c;
+    const quote: QuoteColonneCassa = {};
+    for (const x of c.parti) quote[x.secchio] = x.importo;
+    const totale = Math.round(c.parti.reduce((t, x) => t + x.importo, 0) * 100) / 100;
+    return { ...c, divisa: { ...c.divisa, totale, quote } };
+  });
+}
+/** Quanto di una riga sta in una colonna (per una riga divisa, la sua parte). */
+const importoIn = (u: Cella, col: SecchioCassa): number | undefined =>
+  u.parti
+    ? u.parti.find((x) => x.secchio === col)?.importo
+    : u.secchio === col
+      ? u.importo
+      : undefined;
 /** I nomi del foglio sono link (Simone 04/11/2026, "come su vista classica"). */
 const LINK_CLS =
   "text-left underline decoration-dotted decoration-border underline-offset-4 hover:text-primary hover:decoration-primary";
@@ -293,6 +336,7 @@ const daRiga = (r: RigaCassa): Cella => ({
   nelPeriodo: r.nelPeriodo,
   oltrePeriodo: r.oltrePeriodo,
   compensato: r.compensato,
+  divisa: r.divisa,
 });
 
 /** La colonna Entrate in tre blocchi col loro totale: "Già entrate" (in
@@ -551,9 +595,11 @@ function slotsUscite(
     const valori = Object.fromEntries(
       COLONNE_USCITE.map((col) => [col, sommaCelle(uscite.filter((u) => u.secchio === col))]),
     ) as Record<SecchioCassa, number>;
+    // Una riga divisa tra le colonne è una riga sola del foglio.
+    const unite = unisciParti(uscite);
     return [
-      ...(rigaTotali ? [{ kind: "totali", valori, n: uscite.length, chiuso } as const] : []),
-      ...(chiuso ? [] : righeDi(uscite)),
+      ...(rigaTotali ? [{ kind: "totali", valori, n: unite.length, chiuso } as const] : []),
+      ...(chiuso ? [] : righeDi(unite)),
     ];
   }
   const etichetta: Record<SecchioCassa, string> = {
@@ -602,6 +648,9 @@ function daFoto(r: FotografiaCassa["righe"][number]): Cella {
     editabile: false,
     priorita: r.p,
     dataScelta: false,
+    // Nella fotografia c'è solo la chiave della riga intera: totale e parti
+    // si rifanno quando il foglio le rimette su una riga sola.
+    divisa: r.dv ? { base: r.dv, totale: 0, casa: r.b, quote: {} } : undefined,
   };
 }
 
@@ -876,7 +925,11 @@ export function CassaProprietaView({
           ? righe.get(`attc|${mese}|${k.slice(13)}`)
           : undefined);
       if (r) {
-        out[k] = { n: nomeRegistro(r), i: r.importoOrigine, c: r.secchioAuto };
+        out[k] = {
+          n: nomeRegistro(r),
+          i: r.divisa ? r.divisa.totale : r.importoOrigine,
+          c: r.secchioAuto,
+        };
       } else if (k.startsWith("pagb|")) {
         const p = esito?.pagateInBanca.find((x) => x.nomeFile === k.slice(5));
         if (p)
@@ -1008,13 +1061,42 @@ export function CassaProprietaView({
   };
   // Spostare un'uscita in una colonna: se è la colonna automatica, si toglie
   // la forzatura; per le righe manuali si aggiorna la riga.
+  // Spostare una riga DIVISA la riunisce: tutto l'importo va in quella colonna.
   const sposta = (c: Cella, col: SecchioCassa) => {
+    const k = kRiga(c);
     if (c.tipo === "manuale" || c.tipo === "amex") {
-      aggiornaManuale(c.chiave.slice(4), { secchio: col });
+      if (!db) return;
+      // La colonna di una riga a mano sta sulla riga; la divisione, se c'è,
+      // sta negli stati e si toglie nello stesso salvataggio.
+      const stati = { ...db.stati };
+      const st: StatoRigaCassa = { ...(stati[k] ?? {}) };
+      delete st.q;
+      delete st.qm;
+      if (Object.keys(st).length) stati[k] = st;
+      else delete stati[k];
+      void salva({
+        ...db,
+        stati,
+        manuali: db.manuali.map((m) => (m.id === k.slice(4) ? { ...m, secchio: col } : m)),
+      });
       return;
     }
-    const auto = esito?.righe.find((r) => r.chiave === c.chiave)?.secchioAuto;
-    setStato(c.chiave, { b: col === auto ? undefined : col });
+    const auto = esito?.righe.find((r) => r.chiave === k)?.secchioAuto;
+    setStato(k, { b: col === auto ? undefined : col, q: undefined, qm: undefined });
+  };
+  // DIVIDERE UNA RIGA TRA LE COLONNE (1.132.0, Simone 21/12/2026: "dammi la
+  // possibilità nella stessa riga di mettere importi da pagare subito, dal 1
+  // al 15, stand by e stand by2, così posso suddividerli"). Arriva quanto va
+  // in ogni colonna, già controllato: la somma è il totale della riga. Se
+  // tutto sta in una colonna sola non è una divisione: la riga va lì intera.
+  const dividi = (c: Cella, quote: QuoteColonneCassa) => {
+    const colonne = COLONNE_USCITE.filter((col) => (quote[col] ?? 0) > 0);
+    if (!colonne.length) return;
+    if (colonne.length === 1) {
+      sposta(c, colonne[0]);
+      return;
+    }
+    setStato(kRiga(c), { q: quote, qm: oggi.slice(0, 7) });
   };
   const correggi = (c: Cella, importo: number) => {
     if (c.tipo === "manuale" || c.tipo === "amex") {
@@ -1025,14 +1107,14 @@ export function CassaProprietaView({
   };
   const annota = (c: Cella, nota: string) => {
     if (c.tipo === "manuale" || c.tipo === "amex") {
-      aggiornaManuale(c.chiave.slice(4), { nota: nota || undefined });
+      aggiornaManuale(kRiga(c).slice(4), { nota: nota || undefined });
       return;
     }
-    setStato(c.chiave, { n: nota });
+    setStato(kRiga(c), { n: nota });
   };
   const togli = (c: Cella) => {
-    if (c.tipo === "manuale" || c.tipo === "amex") eliminaManuale(c.chiave.slice(4));
-    else setStato(c.chiave, { x: true });
+    if (c.tipo === "manuale" || c.tipo === "amex") eliminaManuale(kRiga(c).slice(4));
+    else setStato(kRiga(c), { x: true });
   };
   // SCADENZE FISCALI UNA PER UNA (1.129.0, Simone 11/12/2026: "rendimele anche
   // separabili manualmente"). Standby o Standby 2 scrive la colonna sulla
@@ -1052,8 +1134,8 @@ export function CassaProprietaView({
   };
   // Priorità della nota (agenda) e data attesa (calendario entrate).
   const setPriorita = (c: Cella, p: PrioritaCassa | undefined) => {
-    if (c.tipo === "manuale" || c.tipo === "amex") aggiornaManuale(c.chiave.slice(4), { p });
-    else setStato(c.chiave, { p });
+    if (c.tipo === "manuale" || c.tipo === "amex") aggiornaManuale(kRiga(c).slice(4), { p });
+    else setStato(kRiga(c), { p });
   };
   const setData = (c: Cella, d: string) => {
     if (c.tipo === "manuale" || c.tipo === "amex")
@@ -1166,7 +1248,7 @@ export function CassaProprietaView({
   // "Acconto per DR Logistics (Aldo)", Simone 02/11/2026.
   const rinomina = (c: Cella, nome: string) => {
     if ((c.tipo === "manuale" || c.tipo === "amex") && nome.trim())
-      aggiornaManuale(c.chiave.slice(4), { descrizione: nome.trim() });
+      aggiornaManuale(kRiga(c).slice(4), { descrizione: nome.trim() });
   };
   const aggiungiVoce = (testo: string, p: PrioritaCassa, scad?: string) => {
     if (!db) return;
@@ -1295,8 +1377,8 @@ export function CassaProprietaView({
             ? x.col === col
               ? num(x.value)
               : ""
-            : u && u.secchio === col
-              ? num(u.importo)
+            : u && importoIn(u, col) != null
+              ? num(importoIn(u, col))
               : "";
       // I "padri" (cliente con più fatture) non si esportano: escono le
       // singole fatture, così i conti non raddoppiano.
@@ -1634,6 +1716,7 @@ export function CassaProprietaView({
           limite={limiteVista}
           readOnly={soloLettura}
           onSposta={sposta}
+          onDividi={dividi}
           onImporto={correggi}
           onNota={annota}
           onTogli={togli}
@@ -1653,7 +1736,7 @@ export function CassaProprietaView({
               c,
               auto: foto
                 ? undefined
-                : [...esito.righe, ...esito.oltre].find((r) => r.chiave === c.chiave)?.secchioAuto,
+                : [...esito.righe, ...esito.oltre].find((r) => r.chiave === kRiga(c))?.secchioAuto,
             })
           }
           oggi={oggi}
@@ -2269,6 +2352,7 @@ const TINTA = {
 const TINTA_MAN = "bg-violet-50/80 dark:bg-violet-950/30";
 const PILL_MAN = "bg-violet-600 text-white";
 const PILL_COMP = "bg-rose-600 text-white";
+const PILL_DIV = "bg-sky-600 text-white";
 const PILL_STIMA = "bg-amber-500 text-white";
 const PILL_AUTO =
   "border border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-300";
@@ -2314,6 +2398,7 @@ export function Foglio({
   altezzaMax,
   oggi,
   onSposta,
+  onDividi,
   onImporto,
   onNota,
   onTogli,
@@ -2347,6 +2432,8 @@ export function Foglio({
   altezzaMax?: number;
   oggi: string;
   onSposta: (c: Cella, col: SecchioCassa) => void;
+  /** Divide la riga tra le colonne: quanto va in ognuna (la somma è il totale). */
+  onDividi?: (c: Cella, quote: QuoteColonneCassa) => void;
   onImporto: (c: Cella, importo: number) => void;
   onNota: (c: Cella, nota: string) => void;
   onTogli: (c: Cella) => void;
@@ -2537,11 +2624,124 @@ export function Foglio({
       ricorrente: false,
     });
 
+  // DIVIDERE UNA RIGA TRA LE COLONNE (1.132.0, Simone 21/12/2026: "dammi la
+  // possibilità nella stessa riga di mettere importi da pagare subito, dal 1
+  // al 15, stand by e stand by2, così posso suddividerli"). Il "÷" accanto al
+  // nome apre quattro caselle sulla riga, una per colonna. Si scrive quello
+  // che va in ogni colonna; quello che manca per fare il totale si legge
+  // accanto al nome e compare in grigio nelle caselle vuote: Invio lo mette
+  // lì. Si salva solo quando la somma fa il totale della riga.
+  const [div, setDiv] = useState<null | {
+    k: string;
+    fuoco: SecchioCassa;
+    v: Record<SecchioCassa, string>;
+  }>(null);
+  const divisibile = (u: Cella) =>
+    !readOnly &&
+    Boolean(onDividi) &&
+    !eGruppo(u) &&
+    !u.entrata &&
+    !(u.tipo === "passiva" && u.certa);
+  const totaleRiga = (u: Cella) => u.divisa?.totale ?? u.importo;
+  const apriDiv = (u: Cella, fuoco?: SecchioCassa) => {
+    const v: Record<SecchioCassa, string> = { ora: "", prossimi: "", standby: "", standby2: "" };
+    for (const col of COLONNE_USCITE) {
+      const qui = u.divisa ? u.divisa.quote[col] : u.secchio === col ? u.importo : undefined;
+      if (qui != null && qui > 0) v[col] = fmt(qui);
+    }
+    setDiv({ k: u.chiave, fuoco: fuoco ?? u.divisa?.casa ?? u.secchio, v });
+  };
+  const centDiv = (testo: string): number | null => {
+    if (!testo.trim()) return 0;
+    const n = parseNum(testo);
+    return n == null || n < 0 ? null : Math.round(n * 100);
+  };
+  /** Quanto manca (positivo) o avanza (negativo) per fare il totale della
+   *  riga, in centesimi; `null` se in una casella non c'è un importo. */
+  const restoDiv = (u: Cella): number | null => {
+    if (!div) return null;
+    let somma = 0;
+    for (const col of COLONNE_USCITE) {
+      const c = centDiv(div.v[col]);
+      if (c == null) return null;
+      somma += c;
+    }
+    return Math.round(totaleRiga(u) * 100) - somma;
+  };
+  const salvaDiv = (u: Cella) => {
+    if (!div || !onDividi) return;
+    const resto = restoDiv(u);
+    if (resto == null) {
+      toast.error(t("cpr.divNonValido"));
+      return;
+    }
+    if (resto !== 0) {
+      toast.error(
+        `${t("cpr.divNonTorna")} ${fmt(totaleRiga(u))} (${t(resto > 0 ? "cpr.divDaAssegnare" : "cpr.divTroppo")} ${fmt(Math.abs(resto) / 100)})`,
+      );
+      return;
+    }
+    const quote: QuoteColonneCassa = {};
+    for (const col of COLONNE_USCITE) {
+      const c = centDiv(div.v[col]) ?? 0;
+      if (c > 0) quote[col] = c / 100;
+    }
+    onDividi(u, quote);
+    setDiv(null);
+  };
+
   const cellaUscita = (u: Cella | undefined, col: SecchioCassa) => {
     const tinta = TINTA[col];
     if (!u) return <td className={`${celN} ${tinta.col}`} />;
     const man = eManuale(u) ? TINTA_MAN : "";
-    if (u.secchio === col)
+    // Riga che si sta dividendo: una casella per colonna.
+    if (div && div.k === u.chiave) {
+      const resto = restoDiv(u);
+      const suggerito = !div.v[col].trim() && resto != null && resto > 0 ? resto / 100 : undefined;
+      return (
+        <td className={`${celN} ${tinta.col} ${man} p-1`}>
+          <input
+            autoFocus={div.fuoco === col}
+            onFocus={(e) => e.target.select()}
+            value={div.v[col]}
+            onChange={(e) => setDiv({ ...div, v: { ...div.v, [col]: e.target.value } })}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setDiv(null);
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              // Invio in una casella vuota ci mette il resto; altrimenti salva.
+              if (suggerito != null) setDiv({ ...div, v: { ...div.v, [col]: fmt(suggerito) } });
+              else salvaDiv(u);
+            }}
+            placeholder={suggerito != null ? fmt(suggerito) : ""}
+            title={t(suggerito != null ? "cpr.divRestoQui" : "cpr.divCasella")}
+            className={`${inputCls} w-full text-right placeholder:italic`}
+          />
+        </td>
+      );
+    }
+    const qui = importoIn(u, col);
+    if (qui != null) {
+      // Una parte di una riga divisa: il clic riapre le quattro caselle.
+      if (u.divisa)
+        return (
+          <td
+            className={`${celN} ${tinta.col} ${man} ${tinta.num} font-medium ${u.stima ? "italic" : ""}`}
+          >
+            {divisibile(u) ? (
+              <button
+                type="button"
+                onClick={() => apriDiv(u, col)}
+                title={t("cpr.divCambia")}
+                className="w-full text-right underline decoration-dotted decoration-border underline-offset-4 hover:decoration-foreground"
+              >
+                {fmt(qui)}
+              </button>
+            ) : (
+              fmt(qui)
+            )}
+          </td>
+        );
       return (
         <td
           className={`${celN} ${tinta.col} ${man} ${tinta.num} font-medium ${u.stima ? "italic" : ""}`}
@@ -2549,6 +2749,7 @@ export function Foglio({
           <Importo c={u} readOnly={readOnly} onImporto={onImporto} t={t} />
         </td>
       );
+    }
     if (readOnly) return <td className={`${celN} ${tinta.col} ${man}`} />;
     // Vista raggruppata (tipologia/cliente): sola lettura.
     if (eGruppo(u))
@@ -2561,7 +2762,7 @@ export function Foglio({
         <button
           type="button"
           onClick={() => onSposta(u, col)}
-          title={t("cpr.spostaQui")}
+          title={t(u.divisa ? "cpr.divSpostaTutto" : "cpr.spostaQui")}
           className="h-full min-h-[34px] w-full px-3 text-right text-transparent hover:bg-primary/10 hover:text-muted-foreground"
         >
           →
@@ -3167,11 +3368,83 @@ export function Foglio({
                                 {u.dettaglio.replace(/^stima · /, "")}
                               </span>
                             )}
+                            {/* Riga divisa tra le colonne (1.132.0): l'etichetta,
+                                il totale e, se il totale è cambiato dopo la
+                                divisione, l'avviso di ricontrollarla. */}
+                            {u.divisa && div?.k !== u.chiave && (
+                              <>
+                                <span
+                                  className={`inline-flex shrink-0 items-center rounded px-1 text-[9px] font-bold uppercase ${PILL_DIV}`}
+                                  title={t("cpr.divPillTip")}
+                                >
+                                  {t("cpr.divPill")}
+                                </span>
+                                <span className="shrink-0 text-[10.5px] tabular-nums text-muted-foreground">
+                                  {t("cpr.divTot")} {fmt(u.divisa.totale)}
+                                </span>
+                                {u.divisa.eraTotale != null && (
+                                  <span
+                                    className={`inline-flex shrink-0 items-center rounded px-1 text-[9px] font-bold uppercase ${PILL_STIMA}`}
+                                    title={`${t("cpr.divRivedereTip1")} ${fmt(u.divisa.eraTotale)}, ${t("cpr.divRivedereTip2")} ${fmt(u.divisa.totale)}. ${t("cpr.divRivedereTip3")}`}
+                                  >
+                                    {t("cpr.divRivedere")}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                            {div?.k === u.chiave
+                              ? (() => {
+                                  const resto = restoDiv(u);
+                                  return (
+                                    <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px]">
+                                      <span className="text-muted-foreground">
+                                        {t("cpr.divTotale")}{" "}
+                                        <b className="tabular-nums text-foreground">
+                                          {fmt(totaleRiga(u))}
+                                        </b>
+                                      </span>
+                                      {resto == null ? (
+                                        <span className="font-semibold text-rose-700 dark:text-rose-400">
+                                          {t("cpr.divNonValido")}
+                                        </span>
+                                      ) : resto === 0 ? (
+                                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                          {t("cpr.divTorna")}
+                                        </span>
+                                      ) : (
+                                        <span
+                                          className={`font-semibold tabular-nums ${resto > 0 ? "text-amber-700 dark:text-amber-400" : "text-rose-700 dark:text-rose-400"}`}
+                                        >
+                                          {t(resto > 0 ? "cpr.divDaAssegnare" : "cpr.divTroppo")}{" "}
+                                          {fmt(Math.abs(resto) / 100)}
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                })()
+                              : divisibile(u) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => apriDiv(u)}
+                                    title={t("cpr.divApri")}
+                                    className={`ml-auto inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border border-border text-[12px] font-semibold leading-none text-muted-foreground hover:bg-primary/10 hover:text-primary ${u.divisa ? "" : "opacity-0 group-hover/r:opacity-100"}`}
+                                  >
+                                    ÷
+                                  </button>
+                                )}
                           </span>
                         )}
                       </td>
                       <td className={`${cel} p-0 ${u && eManuale(u) ? TINTA_MAN : ""}`}>
-                        {u && !eGruppo(u) && (
+                        {u && div?.k === u.chiave && (
+                          <span className="flex items-center gap-2 px-3 py-1">
+                            <Ok onOk={() => salvaDiv(u)} onNo={() => setDiv(null)} t={t} />
+                            <span className="truncate text-[11px] text-muted-foreground">
+                              {t("cpr.divAiuto")}
+                            </span>
+                          </span>
+                        )}
+                        {u && !eGruppo(u) && div?.k !== u.chiave && (
                           <span className="flex items-center">
                             {u.dettaglio === "CDC" && (
                               <span className="pl-3 text-[11px] font-semibold text-muted-foreground">
@@ -4319,6 +4592,7 @@ function nomeRegistro(r: RigaCassa): string {
 const COSA_REGISTRO = {
   importo: "cpr.regImporto",
   colonna: "cpr.regColonna",
+  divisione: "cpr.regDivisione",
   standby: "cpr.regStandby",
   nota: "cpr.regNota",
   nome: "cpr.regNome",
@@ -4395,6 +4669,17 @@ function valoreRegistro(
     if (!v.startsWith("=")) return colonna(v);
     const auto = v.slice(1);
     return auto ? `${colonna(auto)} · ${t("cpr.regAutomatica")}` : t("cpr.regAutomatica");
+  }
+  // La divisione tra le colonne: "ora:8000|prossimi:10029.26".
+  if (cosa === "divisione") {
+    if (!v) return t("cpr.regIntera");
+    return v
+      .split("|")
+      .map((pezzo) => {
+        const [col, n] = pezzo.split(":");
+        return `${colonna(col)} ${fmt(Number(n) || 0)}`;
+      })
+      .join(" · ");
   }
   if (cosa === "standby") return v ? t("cpr.regColStandby2") : t("cpr.regEntranti");
   if (cosa === "data") return v ? ddmmyy(v) : "";

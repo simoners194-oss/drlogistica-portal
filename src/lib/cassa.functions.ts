@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { readSessionUser, type ServerSessionUser } from "./auth.server";
 import { haVistaDirezione } from "./richieste-logic";
 import { loadCassaDb, salvaCassaDb } from "./cassa.server";
+import { quoteColonneValide } from "./cassa-logic";
 import type {
   CassaDb,
   EtichettaRigaCassa,
@@ -64,6 +65,13 @@ function validaDb(input: unknown): CassaDb {
     }
     const p = priorita(s.p);
     if (p) st.p = p;
+    // Divisione tra le colonne delle uscite (1.132.0): senza, il validatore
+    // la scartava e la riga tornava intera al primo salvataggio.
+    const q = quoteColonneValide(s.q);
+    if (q) {
+      st.q = q;
+      if (/^\d{4}-\d{2}$/.test(String(s.qm ?? ""))) st.qm = String(s.qm);
+    }
     if (Object.keys(st).length) stati[k] = st;
   }
   const manuali: RigaManualeCassa[] = (Array.isArray(o.manuali) ? o.manuali : [])

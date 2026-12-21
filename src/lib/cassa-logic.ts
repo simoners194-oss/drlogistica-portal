@@ -115,6 +115,103 @@ export interface StatoRigaCassa {
   d?: string;
   /** Priorità della nota (agenda cose da fare). */
   p?: PrioritaCassa;
+  /** DIVISIONE A MANO TRA LE COLONNE DELLE USCITE (1.132.0, Simone 21/12/2026:
+   *  "dammi la possibilità nella stessa riga di mettere importi da pagare
+   *  subito, dal 1 al 15, stand by e stand by2, così posso suddividerli").
+   *  Quanto dell'importo sta in ogni colonna: la somma è il totale della riga
+   *  nel momento in cui è stata divisa. */
+  q?: QuoteColonneCassa;
+  /** Il mese (YYYY-MM) in cui la divisione è stata scritta: passato il mese,
+   *  la parte "1-N del mese dopo" è diventata "Uscite". */
+  qm?: string;
+}
+
+/** Quanto di una riga sta in ogni colonna delle uscite. */
+export type QuoteColonneCassa = Partial<Record<SecchioCassa, number>>;
+
+/** Una riga divisa a mano tra le colonne: sta nel foglio come una parte per
+ *  colonna, così totali, fotografie e raggruppamenti la contano da soli. Ogni
+ *  parte porta la chiave della riga intera (lì stanno nota, priorità e
+ *  divisione), il totale, la colonna dove la riga starebbe da sola e come è
+ *  divisa. */
+export interface DivisioneRigaCassa {
+  base: string;
+  totale: number;
+  casa: SecchioCassa;
+  quote: QuoteColonneCassa;
+  /** Il totale di quando è stata scritta, se da allora è cambiato: la
+   *  divisione si è adattata da sola ed è da rivedere. */
+  eraTotale?: number;
+}
+
+const COLONNE_DIVISIONE: readonly SecchioCassa[] = ["ora", "prossimi", "standby", "standby2"];
+
+/** La divisione scritta a mano, messa in ordine: solo importi positivi, al
+ *  centesimo, nelle quattro colonne. Senza importi non c'è divisione. */
+export function quoteColonneValide(q: unknown): QuoteColonneCassa | undefined {
+  if (!q || typeof q !== "object") return undefined;
+  const out: QuoteColonneCassa = {};
+  for (const col of COLONNE_DIVISIONE) {
+    const n = Number((q as Record<string, unknown>)[col]);
+    if (Number.isFinite(n) && n > 0.005 && n < 1e10) out[col] = Math.round(n * 100) / 100;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Come si divide OGGI una riga tra le colonne, partendo da quello che è stato
+ *  scritto a mano.
+ *   - Se il totale è quello di allora, vale la divisione scritta.
+ *   - Se il totale è SALITO (è arrivata un'altra fattura), la differenza va
+ *     nella colonna dove la riga starebbe da sola (`casa`).
+ *   - Se è SCESO (una parte è stata pagata), si toglie dalla colonna più
+ *     vicina: prima Uscite, poi 1-N, Standby, Standby 2. Chi divide "8.000
+ *     subito e il resto a gennaio" e paga gli 8.000 ritrova il resto a gennaio.
+ *   - Passato il mese in cui è stata scritta, la parte "1-N del mese dopo" è
+ *     diventata "Uscite".
+ *  Se alla fine tutto sta nella colonna di casa non c'è più niente da dividere
+ *  (torna `undefined`). `eraTotale` dice che il totale è cambiato. */
+export function dividiTraColonne(
+  q: QuoteColonneCassa | undefined,
+  totale: number,
+  casa: SecchioCassa,
+  opz: { passatoIlMese?: boolean } = {},
+): { quote: QuoteColonneCassa; eraTotale?: number } | undefined {
+  const scritte = quoteColonneValide(q);
+  if (!scritte || !(totale > 0.005)) return undefined;
+  const cent = (n: number) => Math.round(n * 100);
+  const v: Record<SecchioCassa, number> = { ora: 0, prossimi: 0, standby: 0, standby2: 0 };
+  for (const col of COLONNE_DIVISIONE) v[col] = cent(scritte[col] ?? 0);
+  if (opz.passatoIlMese) {
+    v.ora += v.prossimi;
+    v.prossimi = 0;
+  }
+  const scritto = v.ora + v.prossimi + v.standby + v.standby2;
+  const diff = cent(totale) - scritto;
+  if (diff > 0) v[casa] += diff;
+  else if (diff < 0) {
+    let daTogliere = -diff;
+    for (const col of COLONNE_DIVISIONE) {
+      const tolto = Math.min(v[col], daTogliere);
+      v[col] -= tolto;
+      daTogliere -= tolto;
+      if (!daTogliere) break;
+    }
+  }
+  const quote: QuoteColonneCassa = {};
+  for (const col of COLONNE_DIVISIONE) if (v[col] > 0) quote[col] = v[col] / 100;
+  const colonne = Object.keys(quote);
+  if (!colonne.length || (colonne.length === 1 && colonne[0] === casa)) return undefined;
+  return diff !== 0 ? { quote, eraTotale: scritto / 100 } : { quote };
+}
+
+/** La divisione scritta in una riga sola, per il registro delle modifiche:
+ *  "ora:8000|prossimi:10029.26". Vuota = riga intera. */
+export function testoQuoteCassa(q: QuoteColonneCassa | undefined): string {
+  const v = quoteColonneValide(q);
+  if (!v) return "";
+  return COLONNE_DIVISIONE.filter((col) => v[col] != null)
+    .map((col) => `${col}:${v[col]}`)
+    .join("|");
 }
 
 export interface RigaManualeCassa {
@@ -156,6 +253,8 @@ export interface RigaFotografia {
   e: boolean;
   n?: string;
   si?: boolean;
+  /** Parte di una riga divisa tra le colonne: la chiave della riga intera. */
+  dv?: string;
   /** Entrata attesa parcheggiata (standby entrate). */
   sp?: boolean;
   /** Parcheggiata dall'accordo: la incasseremo più avanti (blocco "Standby"
@@ -454,6 +553,8 @@ export interface RigaCassa {
    *  cancellano, altrimenti la decisione tolta tornerebbe da sola. */
   statoRiportato?: StatoRigaCassa;
   statoDa?: string[];
+  /** Parte di una riga divisa a mano tra le colonne (1.132.0). */
+  divisa?: DivisioneRigaCassa;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -1891,6 +1992,11 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       if (v.n && !st.n) st.n = v.n;
       if (v.p && !st.p) st.p = v.p;
       if (v.c) st.c = true;
+      // Anche la divisione tra le colonne segue il fornitore (1.132.0).
+      if (v.q && !st.q) {
+        st.q = v.q;
+        if (v.qm) st.qm = v.qm;
+      }
     }
     return Object.keys(st).length ? { st, da } : undefined;
   };
@@ -1993,8 +2099,49 @@ export function costruisciCassa(input: InputCassa): EsitoCassa {
       future.push(riga);
       continue;
     }
-    if (auto === "oltre" && !st.b && !manuale) oltre.push(riga);
-    else righe.push(riga);
+    if (auto === "oltre" && !st.b && !manuale) {
+      oltre.push(riga);
+      continue;
+    }
+    // DIVISA A MANO TRA LE COLONNE (1.132.0, Simone 21/12/2026: "nella stessa
+    // riga mettere importi da pagare subito, dal 1 al 15, stand by e stand
+    // by2, così posso suddividerli"). La riga entra nel foglio come una parte
+    // per colonna: ogni parte è una riga vera con la sua colonna e il suo
+    // importo, così totali, Reale, fotografie, filtri e raggruppamenti la
+    // contano giusta senza saperne niente. Il foglio le ridisegna su una riga
+    // sola. Non vale per le entrate né per RID e RiBa (escono da sole).
+    const divisione =
+      !g.entrata && !(g.tipo === "passiva" && g.certa)
+        ? dividiTraColonne(st.q, importo, secchio, {
+            passatoIlMese: Boolean(st.qm && st.qm < meseCorr),
+          })
+        : undefined;
+    if (!divisione) {
+      righe.push(riga);
+      continue;
+    }
+    const colonne = COLONNE_DIVISIONE.filter((col) => (divisione.quote[col] ?? 0) > 0);
+    const principale = colonne.includes(secchio) ? secchio : colonne[0];
+    for (const col of colonne) {
+      const parte = divisione.quote[col] ?? 0;
+      righe.push({
+        ...riga,
+        // La parte nella colonna di casa tiene la chiave della riga: è lì che
+        // stanno nota, priorità e divisione.
+        chiave: col === principale ? riga.chiave : `${riga.chiave}#${col}`,
+        secchio: col,
+        importo: parte,
+        importoOrigine: parte,
+        editabile: false,
+        divisa: {
+          base: riga.chiave,
+          totale: importo,
+          casa: secchio,
+          quote: divisione.quote,
+          ...(divisione.eraTotale != null ? { eraTotale: divisione.eraTotale } : {}),
+        },
+      });
+    }
   }
   future.sort(
     (a, b) =>
@@ -2372,6 +2519,7 @@ export function creaFotografia(
       np: r.nelPeriodo || undefined,
       nd: r.documenti > 1 ? r.documenti : undefined,
       p: r.priorita,
+      dv: r.divisa?.base,
     })),
   };
 }
@@ -2449,7 +2597,8 @@ export function agendaCassa(
 ): VoceAgendaVista[] {
   const out: VoceAgendaVista[] = [];
   for (const r of righe)
-    if (r.priorita)
+    // Una riga divisa tra le colonne è una voce sola dell'agenda.
+    if (r.priorita && (!r.divisa || r.chiave === r.divisa.base))
       out.push({
         id: `r|${r.chiave}`,
         testo: r.nota || r.controparte,
@@ -2497,6 +2646,7 @@ export function agendaCassa(
 export type CosaRegistroCassa =
   | "importo"
   | "colonna"
+  | "divisione"
   | "standby"
   | "nota"
   | "nome"
@@ -2669,6 +2819,10 @@ export function registraModificheCassa(
       const auto = `=${et?.c ?? ""}`;
       mossa("b", a.b ?? "", b.b ?? "", voce(riga, "colonna", a.b ?? auto, b.b ?? auto));
     }
+    // Divisione tra le colonne (1.132.0): com'era e com'è, colonna per colonna.
+    const qa = testoQuoteCassa(a.q);
+    const qb = testoQuoteCassa(b.q);
+    if (qa !== qb) mossa("q", qa, qb, voce(riga, "divisione", qa, qb));
     if (Boolean(a.s) !== Boolean(b.s))
       mossa(
         "s",

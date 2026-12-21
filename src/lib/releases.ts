@@ -36,6 +36,26 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.132.0",
+    date: "2026-12-21",
+    entries: [
+      {
+        title: "Cassa proprietà: una riga delle uscite si divide tra le colonne",
+        description:
+          'Il pulsante ÷ accanto al nome apre quattro caselle sulla riga: Uscite, 1-N del mese dopo, Standby e Standby 2. Si scrive quanto va in ognuna; quello che resta da mettere si legge accanto al nome e Invio lo mette nella casella vuota. La riga resta una sola, con l\'etichetta "divisa" e il totale. Esempio: 8.000 da pagare subito e il resto dal 1 al 15.',
+        tag: "feature",
+        audience: "direzione",
+      },
+      {
+        title: "Cassa proprietà: la riga divisa si adatta se il totale cambia",
+        description:
+          "Se arriva un'altra fattura dello stesso fornitore la differenza va nella colonna dove la riga starebbe da sola; se una parte viene pagata si toglie dalla colonna più vicina. La riga porta l'etichetta \"da rivedere\" finché non la si ricontrolla. La freccia su una colonna vuota la riunisce. Ogni divisione finisce nel Registro modifiche.",
+        tag: "improvement",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.131.1",
     date: "2026-12-21",
     entries: [
