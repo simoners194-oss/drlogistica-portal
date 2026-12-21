@@ -405,6 +405,22 @@ I gruppi sono quelli del Resoconto (Resoconto → Gruppi, membri separati da vir
   },
   // --- Fatture -------------------------------------------------------------------
   {
+    id: "res-overview-incassi",
+    sezione: "Resoconto e incassi",
+    titolo: "Overview incassi: gruppi, nomi della banca e scorrimento",
+    testo: `L'Overview incassi mette un cliente per riga e un mese per colonna (o un anno, se sono scelti più anni), dal totale più grande. Dalla 1.131.1 (Simone 21/12/2026: "unifica le univex che poi si aprono con un +, quelle che finiscono con competenza mettile sulla stessa riga, metti una barra di scorrimento, e quando scorro a destra deve rimanere bloccato il nome a sinistra"):
+
+UN TOTALE PER IL GRUPPO. Le società Univex stanno sotto una riga sola, "Univex", col numero delle società dentro e il totale mese per mese. Il "+" davanti al nome le apre, una sotto l'altra e rientrate; il "−" le richiude. L'apertura non si salva. Il totale in fondo non cambia: la riga del gruppo è la somma delle sue società, non un incasso in più. Vale solo per la vista Incassi.
+
+IL NOME COME LO SCRIVE LA BANCA. La banca a volte attacca una parola in fondo al nome di chi paga: "univex freight srl competenza", "univex healthcare srl in conto". Prima ogni variante faceva una riga a parte. Ora "competenza" e "in conto" in fondo al nome si ignorano e gli incassi vanno sulla riga della società. Caso vero: cinque righe Univex diventate due società sotto un totale.
+
+SCORRERE. La tabella sta in un riquadro con le sue barre: quella orizzontale è sempre in vista in fondo al riquadro, senza scendere fino all'ultima riga. Scorrendo a destra il nome del cliente resta fermo a sinistra; scorrendo in giù restano fermi i mesi in alto e la riga dei totali in basso.
+
+ESPORTA CSV. Nel file c'è una riga per società, senza la riga del gruppo, così sommando la colonna non si conta due volte.`,
+    chiavi:
+      "overview incassi univex gruppo totale più apri società competenza in conto nome banca barra di scorrimento scorrere nome bloccato colonna ferma esporta csv",
+  },
+  {
     id: "fat-stati",
     sezione: "Fatture",
     titolo: "Stati e residuo: come leggerli",

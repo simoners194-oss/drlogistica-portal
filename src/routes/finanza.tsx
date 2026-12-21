@@ -3,7 +3,13 @@
 // movimenti classificati, overview incassi/spese per cliente, anomalie da
 // sanare a mano, storico degli import con annullamento.
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  raggruppaOverview,
+  righePiatteOverview,
+  senzaCodaBanca,
+  type RigaOverview,
+} from "@/lib/overview-incassi";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import {
@@ -369,6 +375,8 @@ function FinanzaPage() {
   // Overview: incassi o spese (+ filtro tipologia, utile solo per le spese)
   const [ovMode, setOvMode] = useState<"incassi" | "spese" | "regole" | "appalti">("incassi");
   const [ovTipF, setOvTipF] = useState("tutte");
+  // Gruppi di clienti aperti col "+" nell'Overview incassi (non si salva).
+  const [ovAperti, setOvAperti] = useState<ReadonlySet<string>>(new Set());
   const [sottF, setSottF] = useState<string[]>([]);
   const [allocPriF, setAllocPriF] = useState<string[]>([]);
   const [allocSecF, setAllocSecF] = useState<string[]>([]);
@@ -2909,6 +2917,9 @@ function FinanzaPage() {
       const valore = ovMode === "incassi" ? m.importo : ovMode === "spese" ? -m.importo : m.importo;
       // "Per regole": righe tipologia - sottocategoria; "Per appalto":
       // righe dall'allocazione (secondaria, o primaria in mancanza).
+      // Negli incassi la coda che la banca attacca al nome ("competenza",
+      // "in conto") non fa una riga a parte: e' la stessa societa' (1.131.1).
+      const cliente = ovMode === "incassi" && m.cliente ? senzaCodaBanca(m.cliente) : m.cliente;
       const label =
         ovMode === "regole"
           ? m.tipologia
@@ -2916,13 +2927,13 @@ function FinanzaPage() {
             : `(${t("fin.nonClassificato")})`
           : ovMode === "appalti"
             ? m.allocSecondaria || m.allocPrimaria || `(${t("fin.nonAllocato")})`
-            : m.cliente ||
+            : cliente ||
               (ovMode === "spese" && m.tipologia ? m.tipologia : `(${t("fin.unknownClient")})`);
       const key =
         ovMode === "regole" || ovMode === "appalti"
           ? label
-          : m.cliente
-            ? clienteGroupKey(m.cliente) || label
+          : cliente
+            ? clienteGroupKey(cliente) || label
             : label;
       const row = byRiga.get(key) ?? {
         valori: colonne.map(() => 0),
@@ -2936,12 +2947,15 @@ function FinanzaPage() {
       totCol[i] += valore;
       tot += valore;
     }
-    const righe = [...byRiga.values()]
+    const righeBase = [...byRiga.values()]
       .map((r) => {
         const label = [...r.labels.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
         return [label, { valori: r.valori, tot: r.tot }] as const;
       })
       .sort((a, b) => b[1].tot - a[1].tot);
+    // Negli incassi le societa' di un gruppo (Univex) stanno sotto un totale
+    // solo, che col "+" si apre (1.131.1, Simone 21/12/2026).
+    const righe: RigaOverview[] = ovMode === "incassi" ? raggruppaOverview(righeBase) : righeBase;
     const tipologieSpese = [
       ...new Set(
         all
@@ -3004,7 +3018,7 @@ function FinanzaPage() {
       `overview-${ovMode}-${anni.length ? [...anni].sort().join("-") : "tutti"}`,
       [ovMode === "incassi" ? "Cliente" : "Controparte / Tipologia", ...overview.colonne, "Totale"],
       [
-        ...overview.righe.map(([riga, r]) => [
+        ...righePiatteOverview(overview.righe).map(([riga, r]) => [
           riga,
           ...r.valori.map((v) => (v ? csvNum(v) : "")),
           csvNum(r.tot),
@@ -4264,49 +4278,109 @@ ${fmtData(m2.dataContabile)} · ${fmtImporto(m2.importo)} € · ${m2.descrizion
           ) : overview.righe.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{t("fin.empty")}</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            // Riquadro con le sue barre di scorrimento (1.131.1, Simone
+            // 21/12/2026: "metti una barra di scorrimento, e quando scorro a
+            // destra deve rimanere bloccato il nome a sinistra"): la barra
+            // orizzontale resta sempre in vista in fondo al riquadro; fermi
+            // l'intestazione in alto, il nome a sinistra e i totali in basso.
+            <div className="max-h-[72vh] overflow-auto rounded-lg border border-border [scrollbar-gutter:stable]">
+              <table className="w-full border-separate border-spacing-0 text-sm">
                 <thead>
-                  <tr className="text-left text-xs text-muted-foreground border-b border-border">
-                    <th className="py-2 pr-3">
+                  <tr className="text-left text-xs text-muted-foreground">
+                    <th className="sticky left-0 top-0 z-30 border-b border-r border-border bg-card py-2 pl-3 pr-3">
                       {ovMode === "incassi" ? t("fin.cliente") : t("fin.controparte")}
                     </th>
                     {overview.colonne.map((c) => (
-                      <th key={c} className="py-2 px-2 text-right">
+                      <th
+                        key={c}
+                        className="sticky top-0 z-20 border-b border-border bg-card py-2 px-2 text-right"
+                      >
                         {c}
                       </th>
                     ))}
-                    <th className="py-2 pl-2 text-right">{t("common.total")}</th>
+                    <th className="sticky top-0 z-20 border-b border-border bg-card py-2 pl-2 pr-3 text-right">
+                      {t("common.total")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {overview.righe.map(([riga, r]) => (
-                    <tr key={riga} className="border-b border-border/50 hover:bg-muted/40">
-                      <td className="py-1.5 pr-3 max-w-56 truncate" title={riga}>
-                        {riga}
-                      </td>
-                      {r.valori.map((v, i) => (
+                  {overview.righe.map(([riga, r]) => {
+                    const aperto = Boolean(r.membri) && ovAperti.has(riga);
+                    const rigaOverview = (
+                      nome: string,
+                      v: { valori: number[]; tot: number },
+                      tipo: "normale" | "gruppo" | "membro",
+                    ) => (
+                      <tr key={`${tipo}|${nome}`} className="group">
                         <td
-                          key={i}
-                          className="py-1.5 px-2 text-right whitespace-nowrap text-muted-foreground"
+                          className={`sticky left-0 z-10 max-w-64 border-b border-r border-border/50 py-1.5 pl-3 pr-3 group-hover:bg-muted ${tipo === "membro" ? "bg-muted" : "bg-card"} ${tipo === "gruppo" ? "font-semibold" : ""}`}
+                          title={nome}
                         >
-                          {v ? fmtImporto(v) : ""}
+                          <span
+                            className={`flex items-center gap-1.5 ${tipo === "membro" ? "pl-6 text-muted-foreground" : ""}`}
+                          >
+                            {tipo === "gruppo" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOvAperti((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(nome)) next.delete(nome);
+                                    else next.add(nome);
+                                    return next;
+                                  })
+                                }
+                                title={t(aperto ? "fin.ovChiudiGruppo" : "fin.ovApriGruppo")}
+                                aria-expanded={aperto}
+                                className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border border-border text-[11px] leading-none text-muted-foreground hover:bg-muted hover:text-foreground"
+                              >
+                                {aperto ? "\u2212" : "+"}
+                              </button>
+                            )}
+                            <span className="truncate">{nome}</span>
+                            {tipo === "gruppo" && (
+                              <span className="shrink-0 text-[10.5px] font-normal text-muted-foreground">
+                                {r.membri?.length} {t("fin.ovSocieta")}
+                              </span>
+                            )}
+                          </span>
                         </td>
-                      ))}
-                      <td className="py-1.5 pl-2 text-right font-semibold whitespace-nowrap">
-                        {fmtImporto(r.tot)}
-                      </td>
-                    </tr>
-                  ))}
-                  <tr className="border-t border-border font-semibold">
-                    <td className="py-2 pr-3">{t("common.total")}</td>
+                        {v.valori.map((x, i) => (
+                          <td
+                            key={i}
+                            className={`border-b border-border/50 py-1.5 px-2 text-right whitespace-nowrap group-hover:bg-muted/40 ${tipo === "membro" ? "bg-muted/30" : ""} ${tipo === "gruppo" ? "font-medium text-foreground" : "text-muted-foreground"}`}
+                          >
+                            {x ? fmtImporto(x) : ""}
+                          </td>
+                        ))}
+                        <td
+                          className={`border-b border-border/50 py-1.5 pl-2 pr-3 text-right whitespace-nowrap group-hover:bg-muted/40 ${tipo === "membro" ? "bg-muted/30 font-medium" : "font-semibold"}`}
+                        >
+                          {fmtImporto(v.tot)}
+                        </td>
+                      </tr>
+                    );
+                    return (
+                      <Fragment key={riga}>
+                        {rigaOverview(riga, r, r.membri ? "gruppo" : "normale")}
+                        {aperto && r.membri?.map(([nome, v]) => rigaOverview(nome, v, "membro"))}
+                      </Fragment>
+                    );
+                  })}
+                  <tr className="font-semibold">
+                    <td className="sticky bottom-0 left-0 z-30 border-r border-t border-border bg-card py-2 pl-3 pr-3">
+                      {t("common.total")}
+                    </td>
                     {overview.totCol.map((v, i) => (
-                      <td key={i} className="py-2 px-2 text-right whitespace-nowrap">
+                      <td
+                        key={i}
+                        className="sticky bottom-0 z-20 border-t border-border bg-card py-2 px-2 text-right whitespace-nowrap"
+                      >
                         {v ? fmtImporto(v) : ""}
                       </td>
                     ))}
                     <td
-                      className={`py-2 pl-2 text-right whitespace-nowrap ${ovMode === "incassi" ? "text-status-present" : ""}`}
+                      className={`sticky bottom-0 z-20 border-t border-border bg-card py-2 pl-2 pr-3 text-right whitespace-nowrap ${ovMode === "incassi" ? "text-status-present" : ""}`}
                     >
                       {fmtImporto(overview.tot)}
                     </td>

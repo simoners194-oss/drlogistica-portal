@@ -53,6 +53,20 @@ export const RELEASES: readonly Release[] = [
         tag: "fix",
         audience: "direzione",
       },
+      {
+        title: "Overview incassi: le Univex sotto un totale, col + per aprirle",
+        description:
+          'Le società Univex stanno su una riga sola col totale mese per mese; il + davanti al nome le apre una sotto l\'altra. Gli incassi che la banca scrive con "competenza" o "in conto" in fondo al nome non fanno più una riga a parte: vanno sulla riga della società. Il totale in fondo non cambia.',
+        tag: "improvement",
+        audience: "direzione",
+      },
+      {
+        title: "Overview incassi: barra di scorrimento e nome fermo a sinistra",
+        description:
+          "La tabella ha la barra orizzontale sempre in vista. Scorrendo a destra il nome del cliente resta fermo; scorrendo in giù restano fermi i mesi in alto e i totali in basso.",
+        tag: "improvement",
+        audience: "direzione",
+      },
     ],
   },
   {
