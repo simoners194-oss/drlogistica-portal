@@ -1693,6 +1693,77 @@ export function parseFatturaPA(
   return { rows, scartati };
 }
 
+// --- Righe rovinate dalla firma digitale (p7m) -------------------------------
+// Dall'11 al 18 agosto 2026 (dalla 1.25.0 alla 1.52.0) l'XML veniva ritagliato
+// dalla busta firmata senza ricomporne i blocchi: i quattro byte di servizio
+// in testa a ogni blocco (04 82 03 E8 = "seguono 1000 byte") restavano in
+// mezzo al testo. Caduti dentro un valore lo sporcano ("MP0\x04\uFFFD\x01w5",
+// "TD0\x04\uFFFD\x03\uFFFD1"); caduti dentro il NOME di un tag lo rendono
+// irriconoscibile e il campo resta vuoto (tipo documento) o a zero
+// (imponibile, IVA). Dalla 1.52.1 la busta si ricompone al byte e il difetto
+// non si ripete, ma le righe entrate in quei giorni sono rimaste com'erano:
+// qui si riconoscono e si decide cosa correggere, senza toccare i dati buoni.
+
+/** Residui della firma dentro un testo: caratteri di controllo (tab e a capo
+ *  a parte) oppure U+FFFD, il segnaposto dei byte illeggibili. */
+export function testoRovinato(s: string | null | undefined): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFD]/.test(s ?? "");
+}
+
+/** Fattura in archivio che porta i segni di una lettura rovinata e va RILETTA
+ *  dall'XML: tipo documento vuoto (nel tracciato è obbligatorio), un testo
+ *  sporco, oppure imponibile o IVA a zero mentre la somma non fa il totale.
+ *  La soglia del 3% lascia stare il bollo da 2 euro e gli arrotondamenti
+ *  (l'aliquota più bassa, il 4%, pesa il 3,8% del totale). */
+export function daRileggereDaXml(
+  f: Pick<
+    FatturaRaw,
+    | "tipoDocumento"
+    | "metodoPagamento"
+    | "cliente"
+    | "oggetto"
+    | "causaleDoc"
+    | "totale"
+    | "imponibile"
+    | "iva"
+  >,
+): boolean {
+  if (!f.tipoDocumento.trim()) return true;
+  if ([f.tipoDocumento, f.metodoPagamento, f.cliente, f.oggetto, f.causaleDoc].some(testoRovinato))
+    return true;
+  const totale = Math.abs(f.totale);
+  const imponibile = Math.abs(f.imponibile);
+  const iva = Math.abs(f.iva);
+  const manca = Math.abs(totale - imponibile - iva);
+  return (imponibile < 0.005 || iva < 0.005) && manca > Math.max(0.05, totale * 0.03);
+}
+
+/** I campi che la rilettura dall'XML può CORREGGERE su una riga d'archivio. */
+export type RiparazioneXml = Partial<
+  Pick<FatturaRaw, "tipoDocumento" | "metodoPagamento" | "cliente" | "piva">
+>;
+
+/** Cosa correggere su una riga d'archivio con l'XML appena riletto: SOLO i
+ *  campi visibilmente rovinati (vuoti o sporchi), e solo se il valore nuovo è
+ *  pieno e pulito. Un dato buono già in archivio non si sovrascrive mai.
+ *  (Oggetto, causale, scadenza, imponibile e IVA a zero li completa già
+ *  l'import; il segno delle note di credito si impone alla lettura, quindi
+ *  basta correggere il tipo documento.) */
+export function riparazioneDaXml(
+  prev: Pick<FatturaRaw, "tipoDocumento" | "metodoPagamento" | "cliente" | "piva">,
+  nuova: Pick<FatturaRaw, "tipoDocumento" | "metodoPagamento" | "cliente" | "piva">,
+): RiparazioneXml {
+  const out: RiparazioneXml = {};
+  for (const campo of ["tipoDocumento", "metodoPagamento", "cliente", "piva"] as const) {
+    const vecchio = prev[campo] ?? "";
+    const nuovo = (nuova[campo] ?? "").trim();
+    if (!nuovo || testoRovinato(nuovo) || nuovo === vecchio) continue;
+    if (!vecchio.trim() || testoRovinato(vecchio)) out[campo] = nuovo;
+  }
+  return out;
+}
+
 const H = {
   numero: "numero",
   nomeFile: "nome file",

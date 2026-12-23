@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.133.4",
+    date: "2026-12-23",
+    entries: [
+      {
+        title: 'Fatture: "Completa dagli XML" corregge anche le fatture rovinate di agosto',
+        description:
+          "Dodici fatture del 2026 (dieci attive e due passive, con data tra il 3 e il 10 agosto) erano entrate nei primi giorni della sincronizzazione con Aruba con dei campi rovinati: tipo documento vuoto, un imponibile o un'IVA a zero, caratteri strani nel metodo di pagamento, nel tipo o nella descrizione. Erano i segni della firma digitale rimasti in mezzo al testo; dal 18 agosto il difetto non si ripete più. Il pulsante prima le saltava, perché una descrizione ce l'hanno: ora le riconosce, riscarica l'XML da Aruba e corregge solo i campi vuoti o sporchi, senza toccare i dati buoni. Si filtra agosto, si preme una volta nelle attive e una nelle passive.",
+        tag: "fix",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.133.3",
     date: "2026-12-23",
     entries: [

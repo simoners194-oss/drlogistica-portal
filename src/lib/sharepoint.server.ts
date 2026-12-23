@@ -69,6 +69,7 @@ import {
   isEsclusaDalCredito,
   parseIncassoAruba,
   parseArrotondaGiorni,
+  riparazioneDaXml,
   type RegolaFattura,
   type FatturaRaw,
   type TerminePagamento,
@@ -7479,6 +7480,12 @@ const IMPORT_FAT_MAX_ROWS = 150;
 export async function importFatture(
   rows: FatturaRaw[],
   direzione: DirezioneFattura,
+  /** `ripara`: le righe arrivano dall'XML appena RILETTO da Aruba (con la
+   *  controprova sul numero): oltre a completare, si correggono i campi
+   *  visibilmente rovinati — tipo documento, metodo di pagamento,
+   *  controparte e partita IVA vuoti o sporchi. Lo passa solo "Completa
+   *  dagli XML"; gli import normali non ritoccano mai questi campi. */
+  opzioni?: { ripara?: boolean },
 ): Promise<ImportFattureResult> {
   const cfg = await discoverSharePoint();
   const listId = requireFattureList(cfg, direzione);
@@ -7556,6 +7563,17 @@ export async function importFatture(
         patch[F.NettoAPagare] = r.netto;
       if (F.DataIncasso && r.dataIncasso && r.dataIncasso !== (prev.dataIncasso ?? ""))
         patch[F.DataIncasso] = `${r.dataIncasso}T00:00:00Z`;
+      // RIPARAZIONE (solo dalla rilettura dell'XML): i campi rimasti vuoti o
+      // sporchi per la busta firmata letta male nell'agosto 2026. Un valore
+      // buono già in archivio non si tocca: decide riparazioneDaXml.
+      if (opzioni?.ripara) {
+        const rip = riparazioneDaXml(prev, r);
+        if (F.TipoDocumento && rip.tipoDocumento) patch[F.TipoDocumento] = rip.tipoDocumento;
+        if (F.MetodoPagamento && rip.metodoPagamento)
+          patch[F.MetodoPagamento] = rip.metodoPagamento;
+        if (F.Cliente && rip.cliente) patch[F.Cliente] = rip.cliente;
+        if (F.PIVA && rip.piva) patch[F.PIVA] = rip.piva;
+      }
       if (Object.keys(patch).length) {
         ops.push(async () => {
           await gatewayJson(`/sites/${cfg.siteId}/lists/${listId}/items/${prev.id}/fields`, {

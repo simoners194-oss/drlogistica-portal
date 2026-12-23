@@ -710,7 +710,10 @@ export interface ArubaCompletaResult {
  *  dichiarata, imponibile/IVA a zero). Serve alle righe entrate senza XML
  *  (report xlsx, sync precedente alla lettura dell'oggetto). Il numero
  *  atteso fa da CONTROPROVA: getByFilename fa match lasco e non deve mai
- *  finire per scrivere il contenuto di un ALTRO documento. */
+ *  finire per scrivere il contenuto di un ALTRO documento.
+ *  Dalla 1.133.4 RIPARA anche le righe rovinate dalla busta firmata letta
+ *  male (11-18 agosto 2026): tipo documento, metodo di pagamento e
+ *  controparte vuoti o sporchi si correggono col valore dell'XML riletto. */
 export async function arubaCompletaDettagli(
   richieste: { nomeFile: string; numero: string }[],
   direzione: DirezioneFattura,
@@ -763,11 +766,17 @@ export async function arubaCompletaDettagli(
       );
       continue;
     }
+    // Il tipo documento nel tracciato e' obbligatorio: se anche la rilettura
+    // lo da' vuoto l'XML e' arrivato rovinato di nuovo, e non si scrive nulla.
+    if (buone.some((p) => !p.tipoDocumento.trim())) {
+      esito.errori.push(`${r.nomeFile}: l'XML riletto è ancora incompleto — saltata`);
+      continue;
+    }
     righe.push(...buone);
     await attesa(400);
   }
   for (let i = 0; i < righe.length; i += 100) {
-    const res = await importFatture(righe.slice(i, i + 100), direzione);
+    const res = await importFatture(righe.slice(i, i + 100), direzione, { ripara: true });
     esito.aggiornate += res.aggiornate;
     esito.errori.push(...res.errori);
   }

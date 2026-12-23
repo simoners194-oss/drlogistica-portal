@@ -2096,8 +2096,9 @@ export const spArubaSincronizza = createServerFn({ method: "POST" })
     return arubaSyncFatture(data.giorni || undefined);
   });
 
-// Completa dagli XML (via API) le fatture GIA' in archivio senza oggetto:
-// il numero atteso accompagna ogni nome file come controprova del match.
+// Completa dagli XML (via API) le fatture GIA' in archivio senza oggetto, e
+// dalla 1.133.4 ripara quelle rovinate (tipo vuoto, testi sporchi, importi a
+// zero): il numero atteso accompagna ogni nome file come controprova.
 export const spArubaCompletaDettagli = createServerFn({ method: "POST" })
   .inputValidator(
     (input?: { direzione?: string; fatture?: { nomeFile?: string; numero?: string }[] }) => ({

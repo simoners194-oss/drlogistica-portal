@@ -2563,8 +2563,8 @@ const en = {
   "ft.rfNonImpostare": "(do not set)",
   "ft.cx": "Complete from XML",
   "ft.cxTip":
-    "For invoices in view with no subject/description: re-downloads the XML via the Aruba API and fills subject, description, declared due date and missing taxable base.",
-  "ft.cxNessuna": "Nothing to complete: every invoice in view already has its description.",
+    "For invoices in view with no subject/description, or damaged (empty document type, garbled text, taxable base or VAT at zero): re-downloads the XML via the Aruba API and fills or fixes those fields. Good data is never overwritten.",
+  "ft.cxNessuna": "Nothing to complete or fix: every invoice in view is in order.",
   "ft.cxFatto": "XML details completed.",
   "ft.cxSenzaXml": "without XML",
   "ft.cxErrori": "errors",
@@ -5252,8 +5252,8 @@ const it: Record<DictKey, string> = {
   "ft.rfNonImpostare": "(non impostare)",
   "ft.cx": "Completa dagli XML",
   "ft.cxTip":
-    "Per le fatture in vista senza oggetto/descrizione: riscarica l’XML via API Aruba e riempie oggetto, descrizione, scadenza dichiarata e imponibile mancante.",
-  "ft.cxNessuna": "Niente da completare: tutte le fatture in vista hanno già la descrizione.",
+    "Per le fatture in vista senza oggetto/descrizione, oppure rovinate (tipo documento vuoto, testo con caratteri strani, imponibile o IVA a zero): riscarica l’XML via API Aruba e riempie o corregge quei campi. I dati buoni non vengono toccati.",
+  "ft.cxNessuna": "Niente da completare né da correggere: le fatture in vista sono a posto.",
   "ft.cxFatto": "Dettagli XML completati.",
   "ft.cxSenzaXml": "senza XML",
   "ft.cxErrori": "errori",

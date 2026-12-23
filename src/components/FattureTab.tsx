@@ -36,6 +36,7 @@ import {
   proponiAbbinamenti,
   proponiAbbinamentiFIFO,
   isNotaCredito,
+  daRileggereDaXml,
   parseIncassoAruba,
   isEsclusaDalCredito,
   collegaNoteCredito,
@@ -2640,15 +2641,19 @@ export function FattureTab({
   // COMPLETA DAGLI XML: per le fatture in vista senza oggetto ne' causale,
   // chiede al server di riscaricare il dettaglio via API Aruba e riparsare
   // l'XML (riempie oggetto, causale, scadenza dichiarata, imponibile a zero).
+  // Dalla 1.133.4 prende anche le fatture ROVINATE (tipo documento vuoto,
+  // testi con i residui della firma, imponibile o IVA a zero che non fanno
+  // il totale): quelle una descrizione ce l'hanno e prima restavano fuori.
   const completaXml = async () => {
     const candidati = filtrate
       .filter(
         (x) =>
-          !isNotaCredito(x.f.tipoDocumento) &&
-          !(x.f.causaleDoc ?? "").trim() &&
-          !(x.f.oggetto ?? "").trim() &&
           x.f.nomeFile.trim() &&
-          x.f.numero.trim(),
+          x.f.numero.trim() &&
+          (daRileggereDaXml(x.f) ||
+            (!isNotaCredito(x.f.tipoDocumento) &&
+              !(x.f.causaleDoc ?? "").trim() &&
+              !(x.f.oggetto ?? "").trim())),
       )
       .map((x) => ({ nomeFile: x.f.nomeFile, numero: x.f.numero }));
     if (!candidati.length) {

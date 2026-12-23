@@ -446,6 +446,23 @@ Il giro parte dal PC che ha le due attività pianificate di Windows ("DR Portal 
       "aruba pagata portale aperta stato giro pc sincronizza incasso non aggiornato riaperta riduzione forza matita non incassata sparite azzerate corsa report assenti trasloco pc nuovo installa attivita pianificate finestra nera",
   },
   {
+    id: "fat-completa-xml",
+    sezione: "Fatture",
+    titolo:
+      'Una fattura ha il tipo vuoto, un importo a zero o caratteri strani: il pulsante "Completa dagli XML"',
+    testo: `Dalla 1.133.4 (Simone 23/12/2026, trovato esportando le fatture del 2026) il pulsante "Completa dagli XML", accanto a Sincronizza nella scheda Fatture, non riempie solo le descrizioni che mancano: corregge anche le fatture rimaste rovinate.
+
+LA CAUSA. Le fatture firmate arrivano da Aruba dentro una busta (il file .p7m) che divide il testo in blocchi da mille caratteri e mette un segno all'inizio di ogni blocco. Dall'11 al 18 agosto 2026, i primi giorni della sincronizzazione automatica, il portale leggeva la busta senza togliere quei segni, che restavano in mezzo al testo. Se il segno cadeva dentro un valore, il valore usciva sporco (un metodo di pagamento o una descrizione con caratteri strani in mezzo). Se cadeva dentro il nome di un campo, il campo non veniva riconosciuto e restava vuoto (il tipo documento) o a zero (l'imponibile, l'IVA). Dal 18 agosto (1.52.1) la busta viene ricomposta per intero e il difetto non si ripete, ma le fatture entrate in quei giorni erano rimaste com'erano: nel 2026 sono dieci attive e due passive, tutte con data tra il 3 e il 10 agosto.
+
+COSA FA ORA IL PULSANTE. Tra le fatture in vista prende anche quelle con il tipo documento vuoto, con un testo sporco (tipo, metodo di pagamento, controparte, oggetto, descrizione) oppure con imponibile o IVA a zero mentre la somma non fa il totale. Per ognuna riscarica l'XML da Aruba, controlla che il numero sia lo stesso e corregge soltanto i campi vuoti o sporchi. Un dato buono già in archivio non viene mai toccato; se anche la rilettura arriva incompleta la fattura viene saltata e segnalata.
+
+COME SI USA. Si filtra prima (per esempio l'anno, o il mese di agosto), poi si preme il pulsante, una volta nelle attive e una volta nelle passive. Alla fine il messaggio dice quante fatture sono state aggiornate. Se Aruba risponde "limite richieste" basta ripremere dopo qualche minuto: riparte da quelle che mancano.
+
+COSA NON È UN DANNO. Lo Stato SdI vuoto. Lo stato (consegnata, scartata) non sta nell'XML della fattura: lo portava solo l'Excel di Aruba che si caricava a mano fino a luglio 2026. Tutte le fatture attive entrate con la sincronizzazione automatica, da fine luglio in poi, hanno quella colonna vuota, e il pulsante non la riempie.`,
+    chiavi:
+      "completa dagli xml tipo documento vuoto imponibile zero iva zero caratteri strani caratteri di controllo rovinata sporca p7m busta firmata firma digitale agosto 2026 rileggi ripara correggi metodo pagamento stato sdi vuoto",
+  },
+  {
     id: "fat-termini-opzioni",
     sezione: "Fatture",
     titolo:
