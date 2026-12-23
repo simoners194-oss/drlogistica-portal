@@ -546,8 +546,14 @@ export interface RigaCassa {
   stima?: boolean;
   /** Stima di una fattura ricorrente ad addebito automatico (1.131.0): il
    *  giorno in cui è previsto l'addebito e l'ultimo già preso dalla banca,
-   *  per non scambiare la stima col RID appena passato. */
-  addebito?: { previsto: string; ultimo?: { data: string; importo: number } };
+   *  per non scambiare la stima col RID appena passato. `attesaDal` (1.133.3):
+   *  il giorno in cui la fattura era attesa, quando è già passato e la
+   *  fattura non è arrivata. */
+  addebito?: {
+    previsto: string;
+    ultimo?: { data: string; importo: number };
+    attesaDal?: string;
+  };
   /** Per raggruppare le uscite (Simone 02/11/2026): tipologia di costo
    *  (dalle fatture, poi dalla macrovoce del fornitore) e cliente/appalto di
    *  riferimento (ClienteRif, poi l'appalto del fornitore, gli stipendi per
@@ -1349,12 +1355,21 @@ const euroIt = (n: number): string =>
  *  Tre cose:
  *  - la riga dice QUANDO è previsto l'addebito e mostra l'ultimo che la banca
  *    ha già preso da quel fornitore (dai movimenti, col nome del movimento);
- *  - PASSATO IL GIORNO DELLA STIMA, LA STIMA NON C'È PIÙ ("enilive, passato
- *    il giorno della stima azzeralo"): dal giorno dopo quello in cui la
- *    fattura era attesa la riga esce dal foglio, senza toccarla a mano.
- *    Tornerà la fattura vera, con la sua scadenza, quando arriva;
+ *  - (regola della 1.131.0, tolta con la 1.133.3: "passato il giorno della
+ *    stima, la stima non c'è più", cioè via dal giorno dopo quello in cui la
+ *    fattura era attesa);
  *  - RID e RiBa escono il giorno della scadenza: la regola di fine mese
- *    ("scade l'ultimo, si paga il primo") vale per i bonifici, non per loro. */
+ *    ("scade l'ultimo, si paga il primo") vale per i bonifici, non per loro.
+ *
+ *  1.133.3 (Simone 22 e 23/12/2026: "ma i 15000 enilive che passano il
+ *  30/12"). LA STIMA RESTA FINO AL GIORNO DELL'ADDEBITO. Con la regola della
+ *  1.131.0 la stima usciva il giorno dopo quello in cui la fattura era attesa:
+ *  la fattura Enilive di metà dicembre non era ancora arrivata, la stima era
+ *  uscita il 16/12 e l'addebito del 30/12 non stava più da nessuna parte nel
+ *  foglio. Un costo esce dal foglio per un fatto, non per una data: o arriva
+ *  la fattura vera (e si riparte da lei), o arriva il giorno dell'addebito
+ *  (e da lì si vede in banca). Passato il giorno atteso senza fattura, la
+ *  riga lo dice: "non ancora arrivata" (`addebito.attesaDal`). */
 export function stimeFattureRicorrenti(
   passive: readonly FatturaConStato[],
   info: ReadonlyMap<string, FornitoreInfo>,
@@ -1422,16 +1437,20 @@ export function stimeFattureRicorrenti(
       } else data = piuGiorni(data, cadenza);
       const scad = scadDi(piuGiorni(data, ritardo));
       if (scad > limite) break;
+      // La stima resta fino al giorno dell'addebito (1.133.3): quel giorno
+      // esce come ogni RID. Non esce più quando passa il giorno della fattura.
       if (scad <= oggi) continue;
-      // Passato il giorno della stima, la stima non c'è più.
-      if (data < oggi) continue;
+      // La fattura era attesa in un giorno già passato e non è arrivata.
+      const attesaDal = data < oggi ? data : undefined;
       if (esclusaDaFlussi(esclusioni, ultima.f.cliente, scad.slice(0, 7))) continue;
       out.push({
         chiave: `pstima|${k}|${data}`,
         tipo: "passiva",
         controparte: ultima.f.cliente,
-        descrizione: `stima · fattura attesa il ${ddmm(data)}${certa ? ` · addebito previsto il ${ddmm(scad)}` : ""} · media delle ultime ${ultime.length}${certa ? ` · ${mod.toUpperCase()}` : ""}${ultimo ? ` · ultimo addebito in banca il ${ddmm(ultimo.data)}: ${euroIt(ultimo.importo)}` : ""}`,
-        addebito: certa ? { previsto: scad, ultimo } : undefined,
+        descrizione: `stima · fattura attesa il ${ddmm(data)}${attesaDal ? ", non ancora arrivata" : ""}${certa ? ` · addebito previsto il ${ddmm(scad)}` : ""} · media delle ultime ${ultime.length}${certa ? ` · ${mod.toUpperCase()}` : ""}${ultimo ? ` · ultimo addebito in banca il ${ddmm(ultimo.data)}: ${euroIt(ultimo.importo)}` : ""}`,
+        addebito: certa
+          ? { previsto: scad, ultimo, ...(attesaDal ? { attesaDal } : {}) }
+          : undefined,
         importo: media,
         scadenza: scad,
         certa,

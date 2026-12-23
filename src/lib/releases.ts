@@ -36,6 +36,19 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "1.133.3",
+    date: "2026-12-23",
+    entries: [
+      {
+        title: "Cassa: la stima dei carburanti resta fino al giorno dell'addebito",
+        description:
+          "La stima di una fattura ricorrente usciva dal foglio il giorno dopo quello in cui la fattura era attesa. Se la fattura tardava, l'addebito spariva: è successo con Enilive, circa 15.000 al 30/12. Ora la stima resta finché arriva la fattura vera, che prende il suo posto, oppure fino al giorno dell'addebito. Se la fattura è in ritardo la riga lo dice: \"fattura del 15/12 non ancora arrivata\".",
+        tag: "fix",
+        audience: "direzione",
+      },
+    ],
+  },
+  {
     version: "1.133.1",
     date: "2026-12-21",
     entries: [

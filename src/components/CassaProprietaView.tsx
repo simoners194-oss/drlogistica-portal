@@ -162,7 +162,11 @@ interface Cella {
   modalita?: string;
   stima?: boolean;
   /** Stima ad addebito automatico: quando è previsto e l'ultimo in banca. */
-  addebito?: { previsto: string; ultimo?: { data: string; importo: number } };
+  addebito?: {
+    previsto: string;
+    ultimo?: { data: string; importo: number };
+    attesaDal?: string;
+  };
   /** Per raggruppare le uscite per tipologia o per cliente. */
   tipologia?: string;
   cliente?: string;
@@ -3431,6 +3435,9 @@ export function Foglio({
                                 className="shrink-0 truncate text-[10.5px] text-muted-foreground"
                                 title={u.dettaglio}
                               >
+                                {u.addebito.attesaDal
+                                  ? `${t("cpr.fatturaNonArrivata").replace("{d}", ddmm(u.addebito.attesaDal))} · `
+                                  : ""}
                                 {t("cpr.addebitoPrevisto")} {ddmm(u.addebito.previsto)}
                                 {u.addebito.ultimo
                                   ? ` · ${t("cpr.ultimoAddebito")} ${ddmm(u.addebito.ultimo.data)}: ${fmt(u.addebito.ultimo.importo)}`
